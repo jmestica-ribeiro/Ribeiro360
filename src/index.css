@@ -7,6 +7,11 @@
   --secondary-color: #1A1A1A; /* Dark / Almost Black */
   --accent-warm: #202020; 
   --accent-light: #E0E0E0;
+  /* Marca fija (no cambia con el tema): bloques negro + amarillo */
+  --brand-ink: #111111;
+  --brand-ink-2: #2A2A2A;
+  --brand-on-ink: #FFFFFF;
+  --brand-on-ink-muted: rgba(255, 255, 255, 0.78);
   
   --bg-color: #F8F9FA;
   --bg-secondary: #FFFFFF;

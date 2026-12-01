@@ -1,17 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
-import { BookOpen, Compass, Globe, Lock } from 'lucide-react';
+import { BookOpen, Compass, Globe, Lock, Users } from 'lucide-react';
 import { Select } from '../../components/common';
-import { fetchPortalesConfig, updatePortalVisibilidad } from '../../services/portalesService';
+import { fetchPortalesConfig, savePortalAcceso } from '../../services/portalesService';
+import { fetchDirectorioProfiles } from '../../services/usuariosService';
+import { puedeVerPortal } from '../../lib/visibilidad';
+import { areasDePortal } from './portalesRegistry';
 import './Explorar.css';
 
 import PortalCMASS from './portales/PortalCMASS';
 import PortalAdministracion from './portales/PortalAdministracion';
-import PortalServiciosCompartidos from './portales/PortalServiciosCompartidos';
-import PortalOperaciones from './portales/PortalOperaciones';
-import PortalObras from './portales/PortalObras';
-import PortalTecnologia from './portales/PortalTecnologia';
+import PortalCapitalHumano from './portales/PortalCapitalHumano';
 import PortalCIO from './portales/PortalCIO';
 
 // ----------------------------------------------------------------------
@@ -28,25 +28,10 @@ const PORTALES_HARDCODEADOS = {
     descripcion: 'Métricas de facturación, enlaces a AFIP y sistemas ERP.',
     componente: <PortalAdministracion />,
   },
-  'Servicios Compartidos': {
-    titulo: 'Centro de Servicios Compartidos',
-    descripcion: 'Procesos centralizados, mesa de soporte y gestión de trámites.',
-    componente: <PortalServiciosCompartidos />,
-  },
-  'Operaciones & Servicios': {
-    titulo: 'Portal de Operaciones & Servicios',
-    descripcion: 'Recursos y herramientas del área de Operaciones.',
-    componente: <PortalOperaciones />,
-  },
-  'Obras': {
-    titulo: 'Portal de Obras',
-    descripcion: 'Seguimiento de proyectos y herramientas del área de Obras.',
-    componente: <PortalObras />,
-  },
-  'Tecnología - Construcciones y NN': {
-    titulo: 'Portal de Tecnología',
-    descripcion: 'Recursos y herramientas del área de Tecnología.',
-    componente: <PortalTecnologia />,
+  'Capital Humano': {
+    titulo: 'Portal de Capital Humano',
+    descripcion: 'Gestión de personas: búsquedas, beneficios, capacitación y desarrollo.',
+    componente: <PortalCapitalHumano />,
   },
   'CIO': {
     titulo: 'Portal CIO — Tecnología e Innovación',
@@ -66,35 +51,35 @@ const Explorar = () => {
   const isAdmin = profile?.role === 'admin' || profile?.role === 'superadmin';
   const myDept = profile?.department || 'General';
 
-  const [visibilidadMap, setVisibilidadMap] = useState({});
+  const [config, setConfig] = useState({}); // { [dept]: { publico, usuarios_ids } }
   const [loadingVis, setLoadingVis] = useState(true);
-  const [togglingDept, setTogglingDept] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [personas, setPersonas] = useState([]);
 
   useEffect(() => {
-    async function cargarConfig() {
-      const { data } = await fetchPortalesConfig();
+    fetchPortalesConfig().then(({ data }) => {
       const map = {};
-      data.forEach(({ departamento, publico }) => { map[departamento] = publico; });
-      setVisibilidadMap(map);
+      data.forEach(r => { map[r.departamento] = { publico: !!r.publico, usuarios_ids: r.usuarios_ids ?? [] }; });
+      setConfig(map);
       setLoadingVis(false);
-    }
-    cargarConfig();
+    });
   }, []);
 
-  // Opciones disponibles según el rol:
-  // Admins ven todos los portales hardcodeados.
-  // Usuarios ven su propio portal (si existe) + los portales marcados como públicos.
+  // Solo los admins configuran el acceso: cargamos la lista de personas para el selector.
+  useEffect(() => {
+    if (isAdmin) fetchDirectorioProfiles().then(({ data }) => setPersonas(data ?? []));
+  }, [isAdmin]);
+
+  // Portales accesibles: admins → todos · resto → públicos, el de su área y los que les habilitaron.
   const opcionesSelector = loadingVis
     ? (TODOS_LOS_DEPTS.includes(myDept) ? [myDept] : [])
-    : isAdmin
-      ? TODOS_LOS_DEPTS
-      : TODOS_LOS_DEPTS.filter(dept =>
-          dept === myDept || (visibilidadMap[dept] ?? false)
-        );
+    : TODOS_LOS_DEPTS.filter(dept => puedeVerPortal(profile, dept, config[dept], areasDePortal(dept)));
 
-  const defaultDept = opcionesSelector.includes(myDept)
-    ? myDept
-    : opcionesSelector[0] ?? myDept;
+  // Portal propio: el que tiene mi departamento entre sus áreas (ej. Recursos Humanos → Capital Humano)
+  const miPortal = TODOS_LOS_DEPTS.find(d => areasDePortal(d).some(a => a.trim().toLowerCase() === myDept.trim().toLowerCase())) ?? myDept;
+  const defaultDept = opcionesSelector.includes(miPortal)
+    ? miPortal
+    : opcionesSelector[0] ?? miPortal;
 
   const [selectedDept, setSelectedDept] = useState(defaultDept);
 
@@ -105,29 +90,40 @@ const Explorar = () => {
     }
   }, [loadingVis]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleToggleVisibilidad = async (dept) => {
+  const cfgActual = config[selectedDept] ?? { publico: false, usuarios_ids: [] };
+
+  const guardarAcceso = async (cambios) => {
     if (!isAdmin) return;
-    const actual = visibilidadMap[dept] ?? false;
-    setTogglingDept(dept);
-    const { error } = await updatePortalVisibilidad(dept, !actual);
+    const dept = selectedDept;
+    const previo = config[dept] ?? { publico: false, usuarios_ids: [] };
+    setConfig(c => ({ ...c, [dept]: { ...previo, ...cambios } })); // optimista
+    setGuardando(true);
+    const { error } = await savePortalAcceso(dept, cambios);
+    setGuardando(false);
     if (error) {
-      toast.error('No tenés permisos para cambiar la visibilidad de este portal.');
-    } else {
-      setVisibilidadMap(prev => ({ ...prev, [dept]: !actual }));
+      setConfig(c => ({ ...c, [dept]: previo }));
+      toast.error('No se pudo guardar el acceso a este portal.');
     }
-    setTogglingDept(null);
   };
 
+  const personaOptions = personas.map(p => ({
+    value: p.id,
+    label: p.full_name || p.email,
+    description: [p.job_title, p.department].filter(Boolean).join(' · ') || undefined,
+  }));
+  const areasSel = areasDePortal(selectedDept).map(a => a.trim().toLowerCase());
+  const delArea = personas.filter(p => areasSel.includes((p.department ?? '').trim().toLowerCase())).length;
+
   const portalActivo = PORTALES_HARDCODEADOS[selectedDept];
-  const esPortalPropio = selectedDept === myDept;
+  const sinAcceso = !loadingVis && opcionesSelector.length === 0;
 
   return (
     <div className="explorar-container">
       <div className="explorar-header">
         <div className="explorar-title">
-          <h2>Explorar: {selectedDept}</h2>
-          <p>{portalActivo ? portalActivo.titulo : 'Espacio de trabajo departamental'}</p>
-          {portalActivo?.descripcion && (
+          <h2>Explorar{sinAcceso ? '' : `: ${selectedDept}`}</h2>
+          <p>{portalActivo && !sinAcceso ? portalActivo.titulo : 'Espacio de trabajo departamental'}</p>
+          {portalActivo?.descripcion && !sinAcceso && (
             <p style={{ fontSize: 14, color: 'var(--text-main)', marginTop: 4 }}>
               {portalActivo.descripcion}
             </p>
@@ -145,39 +141,57 @@ const Explorar = () => {
               onChange={setSelectedDept}
               options={[
                 ...opcionesSelector.map(dept => ({ value: dept, label: dept })),
-                ...(isAdmin && !opcionesSelector.includes(myDept) ? [{ value: myDept, label: `${myDept} (sin portal)` }] : []),
+                ...(isAdmin && !opcionesSelector.includes(miPortal) ? [{ value: miPortal, label: `${miPortal} (sin portal)` }] : []),
               ]}
             />
           </div>
         )}
       </div>
 
-      {/* Barra de visibilidad — solo admins, solo cuando hay portal */}
+      {/* Acceso al portal — solo admins, solo cuando hay portal */}
       {isAdmin && !loadingVis && portalActivo && (
         <div className="portal-visibilidad-bar">
-          <span className="visibilidad-label">
-            {visibilidadMap[selectedDept] ? (
-              <><Globe size={14} /> Visible para todos</>
-            ) : (
-              <><Lock size={14} /> Solo uso interno</>
-            )}
-          </span>
-          <button
-            className={`btn-toggle-visibilidad ${visibilidadMap[selectedDept] ? 'activo' : ''}`}
-            onClick={() => handleToggleVisibilidad(selectedDept)}
-            disabled={togglingDept === selectedDept}
-          >
-            {togglingDept === selectedDept
-              ? 'Guardando...'
-              : visibilidadMap[selectedDept]
-                ? 'Hacer privado'
-                : 'Hacer público'}
-          </button>
+          <div className="portal-acceso-top">
+            <span className="visibilidad-label">
+              {cfgActual.publico
+                ? <><Globe size={14} /> Público · todos los empleados</>
+                : <><Lock size={14} /> Privado · {delArea || 'las personas'} de {selectedDept}{cfgActual.usuarios_ids.length ? ` + ${cfgActual.usuarios_ids.length} habilitado${cfgActual.usuarios_ids.length !== 1 ? 's' : ''}` : ''}</>}
+              {guardando && <span className="portal-acceso-saving">Guardando…</span>}
+            </span>
+            <div className="portal-acceso-seg" role="radiogroup" aria-label="Acceso al portal">
+              <button type="button" role="radio" aria-checked={cfgActual.publico} className={cfgActual.publico ? 'active' : ''} disabled={guardando} onClick={() => !cfgActual.publico && guardarAcceso({ publico: true })}>
+                <Globe size={13} /> Público
+              </button>
+              <button type="button" role="radio" aria-checked={!cfgActual.publico} className={!cfgActual.publico ? 'active' : ''} disabled={guardando} onClick={() => cfgActual.publico && guardarAcceso({ publico: false })}>
+                <Lock size={13} /> Privado
+              </button>
+            </div>
+          </div>
+          {!cfgActual.publico && (
+            <div className="portal-acceso-users">
+              <label htmlFor="portal-acceso-users"><Users size={13} /> Usuarios habilitados (además de {selectedDept})</label>
+              <Select
+                id="portal-acceso-users"
+                multiple
+                searchable
+                value={cfgActual.usuarios_ids}
+                onChange={v => guardarAcceso({ usuarios_ids: v || [] })}
+                placeholder={personas.length ? 'Buscar personas…' : 'Cargando personas…'}
+                options={personaOptions}
+              />
+            </div>
+          )}
         </div>
       )}
 
       {/* Contenido del portal */}
-      {portalActivo ? (
+      {sinAcceso ? (
+        <div className="no-seccion">
+          <Lock size={48} color="var(--text-muted)" />
+          <h3>No tenés portales disponibles</h3>
+          <p>Si necesitás acceso a la sección de otra área, pedíselo a un administrador.</p>
+        </div>
+      ) : portalActivo ? (
         portalActivo.componente
       ) : (
         <div className="no-seccion">

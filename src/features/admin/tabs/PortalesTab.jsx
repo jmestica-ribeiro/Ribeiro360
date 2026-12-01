@@ -1,117 +1,140 @@
-import React, { useState, useEffect } from 'react';
-import { Globe, Lock } from 'lucide-react';
-import { fetchPortalesConfig, updatePortalVisibilidad } from '../../../services/portalesService';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Globe, Lock, Users, ChevronDown } from 'lucide-react';
+import { fetchPortalesConfig, savePortalAcceso } from '../../../services/portalesService';
+import { fetchDirectorioProfiles } from '../../../services/usuariosService';
+import { LoadingSpinner, Select, useToast } from '../../../components/common';
+import { PORTALES_INFO, areasDePortal } from '../../capacitaciones/portalesRegistry';
 
-// Metadatos de los portales hardcodeados — fuente de verdad para el admin
-const PORTALES_INFO = [
-  {
-    departamento: 'CMASS',
-    titulo: 'Portal de CMASS',
-    descripcion: 'Calidad, Medio Ambiente, Seguridad y Salud Ocupacional.',
-  },
-  {
-    departamento: 'Administración',
-    titulo: 'Portal de Administración',
-    descripcion: 'Métricas de facturación, enlaces a AFIP y sistemas ERP.',
-  },
-  {
-    departamento: 'Servicios Compartidos',
-    titulo: 'Centro de Servicios Compartidos',
-    descripcion: 'Procesos centralizados, mesa de soporte y gestión de trámites.',
-  },
-  {
-    departamento: 'Operaciones & Servicios',
-    titulo: 'Portal de Operaciones & Servicios',
-    descripcion: 'Recursos y herramientas del área de Operaciones.',
-  },
-  {
-    departamento: 'Obras',
-    titulo: 'Portal de Obras',
-    descripcion: 'Seguimiento de proyectos y herramientas del área de Obras.',
-  },
-  {
-    departamento: 'Tecnología - Construcciones y NN',
-    titulo: 'Portal de Tecnología',
-    descripcion: 'Recursos y herramientas del área de Tecnología.',
-  },
-];
+const mismaArea = (p, dept) => areasDePortal(dept).some(a => a.trim().toLowerCase() === (p.department ?? '').trim().toLowerCase());
 
+/**
+ * Admin › Portales: quién puede entrar a cada sección de Explorar.
+ * Público → todos los empleados. Privado → su área + los usuarios elegidos acá. Los admins ven todo.
+ */
 const PortalesTab = () => {
-  const [visibilidadMap, setVisibilidadMap] = useState({});
+  const { toast } = useToast();
+  const [config, setConfig] = useState({});   // { [dept]: { publico, usuarios_ids } }
+  const [personas, setPersonas] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [toggling, setToggling] = useState(null);
+  const [guardando, setGuardando] = useState(null);
+  const [abierto, setAbierto] = useState(null);
 
   useEffect(() => {
-    async function cargar() {
-      const { data } = await fetchPortalesConfig();
+    Promise.all([fetchPortalesConfig(), fetchDirectorioProfiles()]).then(([cfgRes, pRes]) => {
       const map = {};
-      data.forEach(({ departamento, publico }) => { map[departamento] = publico; });
-      setVisibilidadMap(map);
+      cfgRes.data.forEach(r => { map[r.departamento] = { publico: !!r.publico, usuarios_ids: r.usuarios_ids ?? [] }; });
+      setConfig(map);
+      setPersonas(pRes.data ?? []);
       setLoading(false);
-    }
-    cargar();
+    });
   }, []);
 
-  const handleToggle = async (dept) => {
-    const actual = visibilidadMap[dept] ?? false;
-    setToggling(dept);
-    const { error } = await updatePortalVisibilidad(dept, !actual);
-    if (!error) {
-      setVisibilidadMap(prev => ({ ...prev, [dept]: !actual }));
+  const personaOptions = useMemo(() => personas.map(p => ({
+    value: p.id,
+    label: p.full_name || p.email,
+    description: [p.job_title, p.department].filter(Boolean).join(' · ') || undefined,
+  })), [personas]);
+
+  const guardar = async (dept, cambios) => {
+    const previo = config[dept] ?? { publico: false, usuarios_ids: [] };
+    setConfig(c => ({ ...c, [dept]: { ...previo, ...cambios } })); // optimista
+    setGuardando(dept);
+    const { error } = await savePortalAcceso(dept, cambios);
+    setGuardando(null);
+    if (error) {
+      setConfig(c => ({ ...c, [dept]: previo }));
+      toast.error('No se pudo guardar el acceso', { description: error.message });
     }
-    setToggling(null);
   };
 
-  if (loading) {
-    return <p className="adm-empty">Cargando portales...</p>;
-  }
+  if (loading) return <section className="adm-section"><LoadingSpinner /></section>;
 
   return (
     <div>
       <div className="adm-pane-head">
-        <h3>Visibilidad de portales</h3>
+        <h3>Acceso a Explorar</h3>
         <p>
-          Controlá qué portales departamentales son accesibles para todos los empleados
-          y cuáles permanecen de uso interno.
+          Definí quién puede entrar a cada sección de Explorar. <strong>Público</strong>: todos los empleados.{' '}
+          <strong>Privado</strong>: solo las personas de esa área y los usuarios que habilites acá.
         </p>
       </div>
 
       <ul className="adm-list">
         {PORTALES_INFO.map(({ departamento, titulo, descripcion }) => {
-          const esPublico = visibilidadMap[departamento] ?? false;
-          const ocupado = toggling === departamento;
+          const cfg = config[departamento] ?? { publico: false, usuarios_ids: [] };
+          const delArea = personas.filter(p => mismaArea(p, departamento)).length;
+          const extra = cfg.usuarios_ids.length;
+          const expandido = abierto === departamento;
+          const ocupado = guardando === departamento;
 
           return (
-            <li key={departamento} className="adm-row">
-              <span className="adm-row-icon">
-                {esPublico ? <Globe size={18} strokeWidth={1.5} /> : <Lock size={18} strokeWidth={1.5} />}
-              </span>
-              <div className="adm-row-info">
-                <div className="adm-row-title">
-                  {titulo}
-                  <span className={`adm-badge${esPublico ? '' : ' neutral'}`}>{esPublico ? 'Público' : 'Interno'}</span>
+            <li key={departamento} className={`adm-row portal-acc${expandido ? ' open' : ''}`}>
+              <div className="portal-acc-main">
+                <span className="adm-row-icon">
+                  {cfg.publico ? <Globe size={18} strokeWidth={1.5} /> : <Lock size={18} strokeWidth={1.5} />}
+                </span>
+                <div className="adm-row-info">
+                  <div className="adm-row-title">
+                    {titulo}
+                    <span className={`adm-badge${cfg.publico ? '' : ' neutral'}`}>{cfg.publico ? 'Público' : 'Privado'}</span>
+                  </div>
+                  <div className="adm-row-meta">
+                    {ocupado
+                      ? 'Guardando…'
+                      : cfg.publico
+                        ? 'Todos los empleados'
+                        : `${delArea} de ${departamento}${extra ? ` + ${extra} usuario${extra !== 1 ? 's' : ''} habilitado${extra !== 1 ? 's' : ''}` : ''}`}
+                    {!ocupado && <span className="portal-acc-desc"> · {descripcion}</span>}
+                  </div>
                 </div>
-                <div className="adm-row-meta">{ocupado ? 'Guardando…' : descripcion}</div>
+                <div className="org-segmented" role="radiogroup" aria-label={`Acceso a ${titulo}`}>
+                  <button type="button" role="radio" aria-checked={cfg.publico} className={cfg.publico ? 'active' : ''} onClick={() => !cfg.publico && guardar(departamento, { publico: true })}>
+                    <Globe size={13} strokeWidth={1.5} /> Público
+                  </button>
+                  <button type="button" role="radio" aria-checked={!cfg.publico} className={!cfg.publico ? 'active' : ''} onClick={() => cfg.publico && guardar(departamento, { publico: false })}>
+                    <Lock size={13} strokeWidth={1.5} /> Privado
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="adm-action"
+                  aria-expanded={expandido}
+                  aria-label={`Usuarios habilitados en ${titulo}`}
+                  title="Usuarios habilitados"
+                  onClick={() => setAbierto(expandido ? null : departamento)}
+                >
+                  <Users size={16} strokeWidth={1.5} />
+                  {extra > 0 && <span className="portal-acc-count">{extra}</span>}
+                  <ChevronDown size={14} strokeWidth={1.5} className="portal-acc-chev" />
+                </button>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={esPublico}
-                aria-label={`Hacer público ${titulo}`}
-                className={`adm-switch${esPublico ? ' on' : ''}`}
-                onClick={() => handleToggle(departamento)}
-                disabled={ocupado}
-              >
-                <span className="adm-switch-thumb" />
-              </button>
+
+              {expandido && (
+                <div className="portal-acc-users">
+                  <label htmlFor={`portal-users-${departamento}`}>Usuarios habilitados (además de {departamento})</label>
+                  <Select
+                    id={`portal-users-${departamento}`}
+                    multiple
+                    searchable
+                    value={cfg.usuarios_ids}
+                    onChange={v => guardar(departamento, { usuarios_ids: v || [] })}
+                    placeholder="Buscar personas…"
+                    options={personaOptions}
+                  />
+                  <p className="adm-footnote">
+                    {cfg.publico
+                      ? 'El portal es público: estos usuarios se conservan por si lo volvés a hacer privado.'
+                      : 'Solo estas personas y las del área pueden entrar mientras el portal sea privado.'}
+                  </p>
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
 
       <p className="adm-footnote">
-        Los portales marcados como <strong>Público</strong> aparecen en la sección
-        "Disponibles para todos" dentro de Explorar, accesibles para cualquier empleado.
+        Los administradores ven todos los portales. Los cambios se aplican al recargar Explorar.
       </p>
     </div>
   );

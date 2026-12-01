@@ -24,6 +24,7 @@
 |:---|:---|:---|:---|
 | departamento | string | text | PK — nombre exacto del departamento |
 | publico | boolean | | Si true, visible para todos los empleados |
+| usuarios_ids | array | uuid[] | Usuarios habilitados además del área (si es privado) |
 
 ### notif_config
 | Columna | Tipo | Formato | Info |

@@ -8,6 +8,23 @@ export function isGerente(profile) {
 }
 
 /**
+ * ¿El perfil puede entrar a un portal de Explorar?
+ * Admins: todos · Público: todos · Privado: su propia área + los usuarios habilitados.
+ * @param {object|null} profile
+ * @param {string} departamento - clave del portal
+ * @param {{ publico?: boolean, usuarios_ids?: string[] }|undefined} cfg - fila de portales_config
+ * @param {string[]} [areas] - departamentos que cuentan como propios del portal (por defecto, la clave)
+ */
+export function puedeVerPortal(profile, departamento, cfg, areas = [departamento]) {
+  if (!profile) return false;
+  if (profile.role === 'admin' || profile.role === 'superadmin') return true;
+  if (cfg?.publico) return true;
+  const miArea = (profile.department ?? '').trim().toLowerCase();
+  if (miArea && areas.some(a => a.trim().toLowerCase() === miArea)) return true;
+  return (cfg?.usuarios_ids ?? []).includes(profile.id);
+}
+
+/**
  * Devuelve true si el perfil puede revisar documentos SGI (paso 2 del circuito),
  * según la config de Admin › SGI: área revisora completa + revisores adicionales.
  * @param {object|null} profile

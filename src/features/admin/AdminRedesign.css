@@ -1901,3 +1901,21 @@ button.adm-badge { border: none; cursor: pointer; font-family: inherit; min-heig
 @media (hover: hover) {
   .adm-suggest-chip:hover { background: var(--accent-ring); }
 }
+
+/* ── Admin › Portales: acceso por portal ── */
+.adm-row.portal-acc { flex-direction: column; align-items: stretch; gap: 0; }
+.portal-acc-main { display: flex; align-items: center; gap: var(--space-3); width: 100%; flex-wrap: wrap; }
+.portal-acc-main .adm-row-info { flex: 1; min-width: 200px; }
+.portal-acc-desc { color: var(--ink-faint); }
+.portal-acc-main .adm-action { position: relative; display: inline-flex; align-items: center; gap: 2px; width: auto; padding: 0 8px; }
+.portal-acc-count {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-contrast);
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+.portal-acc-chev { transition: transform 0.15s; }
+.portal-acc.open .portal-acc-chev { transform: rotate(180deg); }
+.portal-acc-users { padding: var(--space-3) 0 var(--space-2) 48px; display: flex; flex-direction: column; gap: 8px; }
+.portal-acc-users label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.portal-acc-users .adm-footnote { margin: 0; }
+@media (max-width: 640px) { .portal-acc-users { padding-left: 0; } }
