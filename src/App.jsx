@@ -71,6 +71,7 @@ function AnimatedRoutes() {
     <Routes location={location}>
       <Route path="/"                      element={<W><Dashboard /></W>} />
       <Route path="/explorar"              element={<W><Explorar /></W>} />
+      <Route path="/explorar/:portal"      element={<W><Explorar /></W>} />
       <Route path="/onboarding"            element={<W><Onboarding /></W>} />
       <Route path="/directorio"            element={<W><Directorio /></W>} />
       <Route path="/cursos"                element={<W><MisCursos /></W>} />

@@ -531,3 +531,35 @@
 @media (max-width: 480px) {
   .ch-btn { width: 100%; justify-content: center; }
 }
+
+/* ── Animaciones (complementan a Framer Motion) ── */
+/* La etapa activa del recorrido hace un "pop" suave */
+.ch-rec-step.active .ch-rec-dot { animation: ch-pop 0.4s var(--ease-out); }
+@keyframes ch-pop { 0% { transform: scale(0.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+/* Línea del recorrido que se va completando */
+.ch-rec-step:not(:last-child)::after { transition: background 0.35s var(--ease-out); }
+.ch-rec-step.done:not(:last-child)::after { background: var(--text-main); }
+/* Tarjetas con elevación al pasar el mouse */
+.ch-valor, .ch-mv-card, .ch-org-area { transition: box-shadow 0.2s, border-color 0.2s; }
+.ch-valor:hover, .ch-org-area:hover { box-shadow: var(--shadow-md); }
+.ch-sit-paso { transition: background 0.2s; }
+.ch-sit-paso:hover { background: var(--border-color); }
+.ch-org-personas li { transition: transform 0.2s var(--ease-out), background 0.2s; }
+.ch-org-personas li:hover { transform: translateX(4px); }
+.ch-btn-sm, .ch-btn { transition: transform 0.15s var(--ease-out), background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+.ch-btn-sm:hover:not(:disabled) { transform: translateY(-1px); }
+.ch-btn-sm:active:not(:disabled), .ch-btn:active { transform: translateY(0) scale(0.98); }
+/* Acordeón de FAQ */
+.ch-faq-wrap { overflow: hidden; }
+.ch-faq-icon { display: inline-flex; color: var(--text-muted); }
+/* Juego */
+.ch-juego-body { display: flex; flex-direction: column; gap: 12px; }
+.ch-juego-fb-wrap { display: flex; flex-direction: column; gap: 12px; }
+.ch-juego-progress span { transition: none; }
+/* Banner: la ilustración no debe desbordar mientras entra */
+.ch-banner, .ch-hero-side { isolation: isolate; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-rec-step.active .ch-rec-dot { animation: none; }
+  .ch-btn-sm:hover:not(:disabled), .ch-org-personas li:hover { transform: none; }
+}

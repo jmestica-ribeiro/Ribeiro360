@@ -7,6 +7,7 @@ import NotificacionesModal from './NotificacionesModal';
 import QRModal from '../common/QRModal';
 import '../common/QRModal.css';
 import './Header.css';
+import { portalPorSlug } from '../../features/capacitaciones/portalesRegistry';
 
 const ICON = { size: 18, strokeWidth: 1.5 };
 
@@ -48,6 +49,7 @@ function getBreadcrumb(pathname) {
     return crumbs;
   }
   if (root === 'cursos' && sub) return ['Mis Cursos', 'Curso'];
+  if (root === 'explorar' && sub) return ['Explorar', portalPorSlug(sub) ?? humanize(sub)];
   return SECTIONS[root] ?? [humanize(root)];
 }
 

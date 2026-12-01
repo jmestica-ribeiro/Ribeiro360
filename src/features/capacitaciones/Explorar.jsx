@@ -6,7 +6,8 @@ import { Select } from '../../components/common';
 import { fetchPortalesConfig, savePortalAcceso } from '../../services/portalesService';
 import { fetchDirectorioProfiles } from '../../services/usuariosService';
 import { puedeVerPortal } from '../../lib/visibilidad';
-import { areasDePortal } from './portalesRegistry';
+import { areasDePortal, slugDePortal, portalPorSlug } from './portalesRegistry';
+import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import './Explorar.css';
 
 import PortalCMASS from './portales/PortalCMASS';
@@ -47,6 +48,8 @@ const TODOS_LOS_DEPTS = Object.keys(PORTALES_HARDCODEADOS);
 // ----------------------------------------------------------------------
 const Explorar = () => {
   const { profile } = useAuth();
+  const { portal: slugUrl } = useParams();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const isAdmin = profile?.role === 'admin' || profile?.role === 'superadmin';
   const myDept = profile?.department || 'General';
@@ -81,14 +84,15 @@ const Explorar = () => {
     ? miPortal
     : opcionesSelector[0] ?? miPortal;
 
-  const [selectedDept, setSelectedDept] = useState(defaultDept);
-
-  // Si las opciones cargaron y el dept seleccionado no está disponible, corregir
-  useEffect(() => {
-    if (!loadingVis && opcionesSelector.length > 0 && !opcionesSelector.includes(selectedDept)) {
-      setSelectedDept(opcionesSelector[0]);
-    }
-  }, [loadingVis]); // eslint-disable-line react-hooks/exhaustive-deps
+  // El portal abierto sale de la URL (/explorar/<slug>); sin slug, se abre el propio.
+  const deptUrl = slugUrl ? portalPorSlug(slugUrl) : null;
+  const selectedDept = deptUrl ?? defaultDept;
+  const irAPortal = (dept) => {
+    const slug = slugDePortal(dept);
+    if (slug) navigate(`/explorar/${slug}`);
+  };
+  // Portal privado al que este usuario no tiene acceso (entró por link directo)
+  const sinPermiso = !loadingVis && !!deptUrl && !opcionesSelector.includes(deptUrl);
 
   const cfgActual = config[selectedDept] ?? { publico: false, usuarios_ids: [] };
 
@@ -117,6 +121,13 @@ const Explorar = () => {
   const portalActivo = PORTALES_HARDCODEADOS[selectedDept];
   const sinAcceso = !loadingVis && opcionesSelector.length === 0;
 
+  // /explorar/<slug-inexistente> → /explorar
+  if (slugUrl && !deptUrl) return <Navigate to="/explorar" replace />;
+  // /explorar sin portal → URL del portal por defecto, para que siempre sea compartible
+  if (!slugUrl && !loadingVis && opcionesSelector.length > 0 && slugDePortal(defaultDept)) {
+    return <Navigate to={`/explorar/${slugDePortal(defaultDept)}`} replace />;
+  }
+
   return (
     <div className="explorar-container">
       <div className="explorar-header">
@@ -138,18 +149,15 @@ const Explorar = () => {
               size="sm"
               aria-label="Portal"
               value={selectedDept}
-              onChange={setSelectedDept}
-              options={[
-                ...opcionesSelector.map(dept => ({ value: dept, label: dept })),
-                ...(isAdmin && !opcionesSelector.includes(miPortal) ? [{ value: miPortal, label: `${miPortal} (sin portal)` }] : []),
-              ]}
+              onChange={irAPortal}
+              options={opcionesSelector.map(dept => ({ value: dept, label: dept }))}
             />
           </div>
         )}
       </div>
 
       {/* Acceso al portal — solo admins, solo cuando hay portal */}
-      {isAdmin && !loadingVis && portalActivo && (
+      {isAdmin && !loadingVis && portalActivo && !sinPermiso && (
         <div className="portal-visibilidad-bar">
           <div className="portal-acceso-top">
             <span className="visibilidad-label">
@@ -185,7 +193,18 @@ const Explorar = () => {
       )}
 
       {/* Contenido del portal */}
-      {sinAcceso ? (
+      {sinPermiso ? (
+        <div className="no-seccion">
+          <Lock size={48} color="var(--text-muted)" />
+          <h3>Este portal es privado</h3>
+          <p>No tenés acceso a {selectedDept}. Si lo necesitás, pedíselo a un administrador.</p>
+          {opcionesSelector.length > 0 && (
+            <button type="button" className="btn-toggle-visibilidad" onClick={() => irAPortal(defaultDept)}>
+              Ir a {defaultDept}
+            </button>
+          )}
+        </div>
+      ) : sinAcceso ? (
         <div className="no-seccion">
           <Lock size={48} color="var(--text-muted)" />
           <h3>No tenés portales disponibles</h3>

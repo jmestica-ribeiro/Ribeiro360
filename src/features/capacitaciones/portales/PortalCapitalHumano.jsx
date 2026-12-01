@@ -1,8 +1,42 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence, MotionConfig, useInView, animate } from 'framer-motion'; // eslint-disable-line no-unused-vars
 import { Compass, HelpCircle, Target, Heart, ShieldCheck, TrendingUp, Star, Search, Laptop, ReceiptText, Users, Check, ExternalLink, Plus, Minus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import './PortalCapitalHumano.css';
 import fotoRomanCoronel from '../../../assets/roman_coronel.jpeg';
+
+// ── Animaciones ──────────────────────────────────────────────────────────────
+// Todas respetan "reducir movimiento" del sistema (MotionConfig reducedMotion="user").
+const EASE = [0.22, 1, 0.36, 1];
+// Sección que aparece al entrar en pantalla
+const REVEAL = {
+  initial: { opacity: 0, y: 28 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.12 },
+  transition: { duration: 0.6, ease: EASE },
+};
+// Elementos de una lista que entran en cascada
+const enCascada = (i, base = 0) => ({
+  initial: { opacity: 0, y: 18 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.2 },
+  transition: { duration: 0.45, ease: EASE, delay: base + i * 0.07 },
+});
+
+/** Número que cuenta desde 0 cuando entra en pantalla (ej. +700). */
+const Contador = ({ valor, prefijo = '' }) => {
+  const ref = useRef(null);
+  const visible = useInView(ref, { once: true, amount: 0.6 });
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!visible) return undefined;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { setN(valor); return undefined; }
+    const ctrl = animate(0, valor, { duration: 1.6, ease: EASE, onUpdate: v => setN(Math.round(v)) });
+    return () => ctrl.stop();
+  }, [visible, valor]);
+  return <span ref={ref} className="ch-stat-num" aria-label={`${prefijo}${valor}`}>{prefijo}{n}</span>;
+};
 
 // Las secciones del portal se van sumando debajo del hero; los botones bajan a cada una.
 const irA = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -51,15 +85,27 @@ const Persona = ({ x, y, s = 1, tocado = 'casco', franja = false }) => (
 const Equipo = ({ className = 'ch-hero-crowd' }) => (
   <svg className={className} viewBox="0 0 520 200" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
     <g className="ch-crowd-back">
-      <Persona x={58}  y={78} s={0.92} tocado="casco" franja />
-      <Persona x={186} y={88} s={0.86} tocado="largo" />
-      <Persona x={330} y={74} s={0.92} tocado="casco" franja />
-      <Persona x={466} y={66} s={0.92} tocado="corto" franja />
+      {[
+        { x: 58, y: 78, s: 0.92, tocado: 'casco', franja: true },
+        { x: 186, y: 88, s: 0.86, tocado: 'largo' },
+        { x: 330, y: 74, s: 0.92, tocado: 'casco', franja: true },
+        { x: 466, y: 66, s: 0.92, tocado: 'corto', franja: true },
+      ].map((p, i) => (
+        <motion.g key={i} initial={{ y: 60, opacity: 0 }} whileInView={{ y: 0, opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.7, ease: EASE, delay: 0.15 + i * 0.1 }}>
+          <Persona {...p} />
+        </motion.g>
+      ))}
     </g>
     <g className="ch-crowd-front">
-      <Persona x={122} y={126} s={1.1} tocado="casco" />
-      <Persona x={262} y={134} s={1.05} tocado="corto" />
-      <Persona x={404} y={126} s={1.1} tocado="largo" />
+      {[
+        { x: 122, y: 126, s: 1.1, tocado: 'casco' },
+        { x: 262, y: 134, s: 1.05, tocado: 'corto' },
+        { x: 404, y: 126, s: 1.1, tocado: 'largo' },
+      ].map((p, i) => (
+        <motion.g key={i} initial={{ y: 70, opacity: 0 }} whileInView={{ y: 0, opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.7, ease: EASE, delay: 0.5 + i * 0.12 }}>
+          <Persona {...p} />
+        </motion.g>
+      ))}
     </g>
   </svg>
 );
@@ -67,12 +113,12 @@ const Equipo = ({ className = 'ch-hero-crowd' }) => (
 /** Banner negro de sección con la ilustración del equipo atenuada a la derecha. */
 const Banner = ({ id, titulo, children, accion, eyebrow, extra }) => (
   <div className="ch-banner">
-    <div className="ch-banner-text">
+    <motion.div className="ch-banner-text" initial={{ opacity: 0, x: -24 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.6, ease: EASE, delay: 0.1 }}>
       {eyebrow && <span className="ch-eyebrow">{eyebrow}</span>}
       <h3 id={id}>{titulo}</h3>
       <p>{children}</p>
       {extra}
-    </div>
+    </motion.div>
     <Equipo className="ch-banner-crowd" />
     {accion && <div className="ch-banner-accion">{accion}</div>}
   </div>
@@ -192,6 +238,8 @@ const iniciales = (nombre = '') => nombre.split(' ').filter(Boolean).slice(0, 2)
 
 const Recorrido = () => {
   const [idx, setIdx] = useState(0);
+  const [dir, setDir] = useState(1);
+  const ir = (n) => { setDir(n > idx ? 1 : -1); setIdx(n); };
   const etapa = ETAPAS[idx];
   const listo = !!etapa.items?.length;
 
@@ -206,7 +254,7 @@ const Recorrido = () => {
               id={`ch-rec-tab-${e.key}`}
               aria-selected={i === idx}
               aria-controls="ch-rec-panel"
-              onClick={() => setIdx(i)}
+              onClick={() => ir(i)}
             >
               <span className="ch-rec-dot"><e.icon size={18} /></span>
               <span className="ch-rec-name">{e.titulo}</span>
@@ -215,7 +263,16 @@ const Recorrido = () => {
         ))}
       </ol>
 
-      <div id="ch-rec-panel" role="tabpanel" aria-labelledby={`ch-rec-tab-${etapa.key}`} className="ch-rec-panel">
+      <AnimatePresence mode="wait" initial={false} custom={dir}>
+      <motion.div
+        key={etapa.key}
+        custom={dir}
+        initial={{ opacity: 0, x: dir * 40 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: dir * -40 }}
+        transition={{ duration: 0.3, ease: EASE }}
+        id="ch-rec-panel" role="tabpanel" aria-labelledby={`ch-rec-tab-${etapa.key}`} className="ch-rec-panel"
+      >
         <div className="ch-rec-info">
           <span className="ch-eyebrow ch-eyebrow--ink">Etapa {idx + 1} de {ETAPAS.length}</span>
           <h4>{etapa.titulo}</h4>
@@ -223,7 +280,11 @@ const Recorrido = () => {
             <>
               <p className="ch-rec-bajada">{etapa.bajada}</p>
               <ul className="ch-rec-items">
-                {etapa.items.map(t => <li key={t}><Check size={16} /> {t}</li>)}
+                {etapa.items.map((t, k) => (
+                  <motion.li key={t} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, ease: EASE, delay: 0.1 + k * 0.06 }}>
+                    <Check size={16} /> {t}
+                  </motion.li>
+                ))}
               </ul>
             </>
           ) : (
@@ -260,10 +321,11 @@ const Recorrido = () => {
         )}
 
         <div className="ch-rec-nav">
-          <button type="button" className="ch-btn-sm ghost" disabled={idx === 0} onClick={() => setIdx(i => i - 1)}>Anterior</button>
-          <button type="button" className="ch-btn-sm" disabled={idx === ETAPAS.length - 1} onClick={() => setIdx(i => i + 1)}>Siguiente etapa</button>
+          <button type="button" className="ch-btn-sm ghost" disabled={idx === 0} onClick={() => ir(idx - 1)}>Anterior</button>
+          <button type="button" className="ch-btn-sm" disabled={idx === ETAPAS.length - 1} onClick={() => ir(idx + 1)}>Siguiente etapa</button>
         </div>
-      </div>
+      </motion.div>
+      </AnimatePresence>
     </div>
   );
 };
@@ -328,8 +390,10 @@ const QueTeTrae = () => {
   return (
     <>
       <div className="ch-sit-grid" role="tablist" aria-label="Elegí tu situación">
-        {SITUACIONES.map(x => (
-          <button
+        {SITUACIONES.map((x, k) => (
+          <motion.button
+            {...enCascada(k)}
+            whileTap={{ scale: 0.97 }}
             key={x.key}
             type="button"
             role="tab"
@@ -341,25 +405,34 @@ const QueTeTrae = () => {
           >
             <x.icon size={22} strokeWidth={1.75} />
             <span>{x.titulo}</span>
-          </button>
+          </motion.button>
         ))}
       </div>
 
-      <div id="ch-sit-panel" role="tabpanel" aria-labelledby={`ch-sit-tab-${actual.key}`} className="ch-card ch-sit-panel">
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={actual.key}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.25, ease: EASE }}
+        id="ch-sit-panel" role="tabpanel" aria-labelledby={`ch-sit-tab-${actual.key}`} className="ch-card ch-sit-panel"
+      >
         <h4>{actual.titulo}: te sugerimos</h4>
         <ol className="ch-sit-pasos">
           {actual.pasos.map((p, i) => (
-            <li key={p.titulo} className="ch-sit-paso">
+            <motion.li key={p.titulo} className="ch-sit-paso" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, ease: EASE, delay: 0.08 + i * 0.07 }}>
               <span className="ch-sit-num">{i + 1}</span>
               <div>
                 <strong>{p.titulo}</strong>
                 <span>{p.texto}</span>
               </div>
               <BotonIr to={p.to} href={p.href} ancla={p.ancla} titulo={p.titulo} />
-            </li>
+            </motion.li>
           ))}
         </ol>
-      </div>
+      </motion.div>
+      </AnimatePresence>
     </>
   );
 };
@@ -408,31 +481,31 @@ const TOTAL_EQUIPO = 1 + EQUIPO.reduce((n, a) => n + 1 + a.personas.length, 0);
 const Organigrama = () => (
   <div className="ch-card ch-org">
     <div className="ch-org-top">
-      <div className="ch-org-gerente">
+      <motion.div className="ch-org-gerente" initial={{ opacity: 0, scale: 0.92 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ duration: 0.5, ease: EASE }}>
         <img src={GERENCIA.foto} alt="" />
         <div>
           <strong>{GERENCIA.nombre}</strong>
           <span>{GERENCIA.cargo}</span>
         </div>
-      </div>
+      </motion.div>
     </div>
     <div className="ch-org-areas">
-      {EQUIPO.map(a => (
-        <div key={a.area} className="ch-org-col">
+      {EQUIPO.map((a, k) => (
+        <motion.div key={a.area} className="ch-org-col" {...enCascada(k, 0.2)}>
           <div className="ch-org-area">
             <strong>{a.area}</strong>
             <span>{a.lider.nombre}</span>
             <span>{a.lider.puesto}</span>
           </div>
           <ul className="ch-org-personas" aria-label={`Integrantes de ${a.area}`}>
-            {a.personas.map(p => (
-              <li key={p.nombre}>
+            {a.personas.map((p, j) => (
+              <motion.li key={p.nombre} {...enCascada(j, 0.35 + k * 0.1)}>
                 <span className="ch-org-nombre">{p.nombre}</span>
                 <span>{p.puesto}</span>
-              </li>
+              </motion.li>
             ))}
           </ul>
-        </div>
+        </motion.div>
       ))}
     </div>
   </div>
@@ -469,9 +542,25 @@ const Faqs = () => {
           <div key={f.q} className="ch-faq-item">
             <button type="button" className="ch-faq-q" aria-expanded={open} aria-controls={`ch-faq-${i}`} onClick={() => toggle(i)}>
               <span>{f.q}</span>
-              {open ? <Minus size={16} /> : <Plus size={16} />}
+              <motion.span className="ch-faq-icon" animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.25, ease: EASE }}>
+                {open ? <Minus size={16} /> : <Plus size={16} />}
+              </motion.span>
             </button>
-            {open && <p id={`ch-faq-${i}`} className="ch-faq-a">{f.a}</p>}
+            <AnimatePresence initial={false}>
+              {open && (
+                <motion.div
+                  key="a"
+                  id={`ch-faq-${i}`}
+                  className="ch-faq-wrap"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.3, ease: EASE }}
+                >
+                  <p className="ch-faq-a">{f.a}</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         );
       })}
@@ -554,15 +643,17 @@ const Juego = ({ onCerrar }) => {
         ? '¡Muy bien! Ya conocés bastante cómo trabaja Capital Humano.'
         : 'Ahora ya sabés un poco más. Revisá "Nuestro equipo" para tenerlo a mano.';
     return (
-      <div className="ch-card ch-juego ch-juego-fin" role="status">
-        <span className="ch-juego-score">{aciertos}/{total}</span>
-        <h4>{msg}</h4>
+      <motion.div className="ch-card ch-juego ch-juego-fin" role="status" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35, ease: EASE }}>
+        <motion.span className="ch-juego-score" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.1 }}>
+          {aciertos}/{total}
+        </motion.span>
+        <motion.h4 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{msg}</motion.h4>
         <div className="ch-juego-acciones">
           <button type="button" className="ch-btn-sm" onClick={reiniciar}>Jugar de nuevo</button>
           <button type="button" className="ch-btn-sm ghost" onClick={() => irA('ch-equipo')}>Ver el equipo</button>
           <button type="button" className="ch-btn-sm ghost" onClick={onCerrar}>Cerrar</button>
         </div>
-      </div>
+      </motion.div>
     );
   }
 
@@ -570,30 +661,63 @@ const Juego = ({ onCerrar }) => {
     <div className="ch-card ch-juego">
       <div className="ch-juego-head">
         <span className="ch-eyebrow ch-eyebrow--ink">Situación {i + 1} de {total}</span>
-        <div className="ch-juego-progress" aria-hidden="true"><span style={{ width: `${((i + (elegida ? 1 : 0)) / total) * 100}%` }} /></div>
+        <div className="ch-juego-progress" aria-hidden="true"><motion.span initial={false} animate={{ width: `${((i + (elegida ? 1 : 0)) / total) * 100}%` }} transition={{ duration: 0.5, ease: EASE }} /></div>
       </div>
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={i}
+        className="ch-juego-body"
+        initial={{ opacity: 0, x: 32 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -32 }}
+        transition={{ duration: 0.3, ease: EASE }}
+      >
       <h4 className="ch-juego-pregunta">{sit.texto}</h4>
       <div className="ch-juego-opciones">
         {AREAS_JUEGO.map(({ area, icon: Icon }) => {
           const estado = !elegida ? '' : area === sit.area ? ' ok' : area === elegida ? ' mal' : '';
           return (
-            <button key={area} type="button" className={`ch-juego-op${estado}`} onClick={() => elegir(area)} disabled={!!elegida} aria-pressed={elegida === area}>
+            <motion.button
+              key={area}
+              type="button"
+              className={`ch-juego-op${estado}`}
+              onClick={() => elegir(area)}
+              disabled={!!elegida}
+              aria-pressed={elegida === area}
+              whileTap={!elegida ? { scale: 0.98 } : undefined}
+              animate={
+                estado === ' mal' ? { x: [0, -8, 8, -5, 5, 0] }
+                  : estado === ' ok' ? { scale: [1, 1.025, 1] }
+                    : { x: 0, scale: 1 }
+              }
+              transition={{ duration: 0.45, ease: EASE }}
+            >
               <Icon size={18} />
               <span>{area}</span>
-            </button>
+            </motion.button>
           );
         })}
       </div>
-      {elegida && (
-        <>
-          <p className="ch-juego-feedback" role="status">
-            {correcta ? '¡Correcto! ' : 'Casi. '}{sit.porque}
-          </p>
-          <div>
-            <button type="button" className="ch-btn-sm" onClick={siguiente}>{i + 1 >= total ? 'Ver resultado' : 'Siguiente'}</button>
-          </div>
-        </>
-      )}
+      <AnimatePresence>
+        {elegida && (
+          <motion.div
+            key="fb"
+            className="ch-juego-fb-wrap"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: EASE, delay: 0.15 }}
+          >
+            <p className="ch-juego-feedback" role="status">
+              {correcta ? '¡Correcto! ' : 'Casi. '}{sit.porque}
+            </p>
+            <div>
+              <button type="button" className="ch-btn-sm" onClick={siguiente}>{i + 1 >= total ? 'Ver resultado' : 'Siguiente'}</button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      </motion.div>
+      </AnimatePresence>
     </div>
   );
 };
@@ -601,7 +725,7 @@ const Juego = ({ onCerrar }) => {
 const SeccionJuego = () => {
   const [jugando, setJugando] = useState(false);
   return (
-    <section id="ch-juego" className="ch-mvv ch-anchor" aria-labelledby="ch-juego-title">
+    <motion.section {...REVEAL} id="ch-juego" className="ch-mvv ch-anchor" aria-labelledby="ch-juego-title">
       <Banner
         id="ch-juego-title"
         eyebrow="Juego"
@@ -614,53 +738,67 @@ const SeccionJuego = () => {
       >
         {CANT_SITUACIONES} situaciones de todos los días. Poné a prueba cuánto conocés a Capital Humano.
       </Banner>
-      {jugando && <Juego onCerrar={() => setJugando(false)} />}
-    </section>
+      <AnimatePresence>
+        {jugando && (
+          <motion.div
+            key="juego"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.4, ease: EASE }}
+            style={{ overflow: 'hidden' }}
+          >
+            <Juego onCerrar={() => setJugando(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.section>
   );
 };
 
 const PortalCapitalHumano = () => (
+  <MotionConfig reducedMotion="user">
   <div className="ch">
     {/* ── Hero ── */}
-    <section className="ch-hero" aria-labelledby="ch-hero-title">
+    <motion.section className="ch-hero" aria-labelledby="ch-hero-title" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE }}>
       <div className="ch-hero-main">
-        <span className="ch-eyebrow">Capital Humano · Ribeiro</span>
-        <h2 id="ch-hero-title" className="ch-hero-title">
+        <motion.span className="ch-eyebrow" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.15 }}>Capital Humano · Ribeiro</motion.span>
+        <motion.h2 id="ch-hero-title" className="ch-hero-title" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.25 }}>
           Las personas hacen Ribeiro. Nosotros las acompañamos.
-        </h2>
-        <p className="ch-hero-text">
+        </motion.h2>
+        <motion.p className="ch-hero-text" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.4 }}>
           Acompañamos a cada colaborador de Ribeiro en todo su recorrido: desde que se postula hasta que lidera
           un equipo. Trabajamos para que cada persona cobre en tiempo y forma, tenga oportunidades para crecer y
           viva relaciones de trabajo claras y justas. <strong>Estamos para acompañarte.</strong>
-        </p>
-        <div className="ch-hero-actions">
+        </motion.p>
+        <motion.div className="ch-hero-actions" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.55 }}>
           <button type="button" className="ch-btn primary" onClick={() => irA('ch-camino')}>
             <Compass size={17} /> Recorré tu camino en Ribeiro
           </button>
           <button type="button" className="ch-btn ghost" onClick={() => irA('ch-que-te-trae')}>
             <HelpCircle size={17} /> ¿Qué te trae hoy?
           </button>
-        </div>
+        </motion.div>
       </div>
 
       <div className="ch-hero-side">
         <div className="ch-stat">
-          <span className="ch-stat-num">+700</span>
+          <Contador valor={700} prefijo="+" />
           <span className="ch-stat-label">personas que acompañamos</span>
           <span className="ch-stat-desc">En Neuquén, Añelo, 25 de Mayo, Santa Rosa y en cada obra.</span>
         </div>
         <Equipo />
       </div>
-    </section>
+    </motion.section>
 
     {/* ── Mensaje de la Gerencia ── */}
-    <section className="ch-card ch-msg" aria-labelledby="ch-msg-title">
+    <motion.section {...REVEAL} className="ch-card ch-msg" aria-labelledby="ch-msg-title">
       <header className="ch-msg-head">
-        <div className="ch-msg-foto">
+        <motion.div className="ch-msg-foto" initial={{ scale: 0.85, opacity: 0 }} whileInView={{ scale: 1, opacity: 1 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 180, damping: 18, delay: 0.15 }}>
           {GERENCIA.foto
             ? <img src={GERENCIA.foto} alt={GERENCIA.nombre} />
             : <span aria-hidden="true">{GERENCIA.nombre.split(' ').map(p => p[0]).join('')}</span>}
-        </div>
+        </motion.div>
         <div className="ch-msg-titulo">
           <div className="ch-msg-eyebrow-row">
             <span className="ch-eyebrow ch-eyebrow--ink">Mensaje de la Gerencia</span>
@@ -706,61 +844,61 @@ const PortalCapitalHumano = () => (
         </div>
         <span className="ch-msg-firma">Estamos para acompañarte.</span>
       </footer>
-    </section>
+    </motion.section>
 
     {/* ── Misión, visión y valores ── */}
-    <section className="ch-mvv" aria-labelledby="ch-mvv-title">
+    <motion.section {...REVEAL} className="ch-mvv" aria-labelledby="ch-mvv-title">
       <Banner id="ch-mvv-title" titulo="Misión, visión y valores">
         Lo que somos como equipo y lo que guía cómo trabajamos todos los días.
       </Banner>
 
       <div className="ch-mv">
-        <article className="ch-mv-card dark">
+        <motion.article className="ch-mv-card dark" {...enCascada(0, 0.1)}>
           <span className="ch-mv-label"><Target size={16} /> Misión</span>
           <p>
             Acompañar a cada persona de Ribeiro en todo su recorrido en la compañía, gestionando con calidad y
             cercanía los procesos que hacen a su vida laboral, y fortaleciendo a los líderes para que sus equipos crezcan.
           </p>
-        </article>
-        <article className="ch-mv-card">
+        </motion.article>
+        <motion.article className="ch-mv-card" {...enCascada(1, 0.1)}>
           <span className="ch-mv-label"><Compass size={16} /> Visión</span>
           <p>
             Ser un socio estratégico del negocio, reconocido por cada colaborador como un equipo cercano, confiable y
             que impulsa el crecimiento de las personas y de Ribeiro.
           </p>
-        </article>
+        </motion.article>
       </div>
 
       <h4 className="ch-subtitle">Nuestros valores</h4>
       <ul className="ch-valores">
-        {VALORES.map(({ icon: Icon, titulo, texto }) => (
-          <li key={titulo} className="ch-valor">
+        {VALORES.map(({ icon: Icon, titulo, texto }, k) => (
+          <motion.li key={titulo} className="ch-valor" {...enCascada(k)} whileHover={{ y: -4 }}>
             <span className="ch-valor-icon"><Icon size={18} /></span>
             <strong>{titulo}</strong>
             <p>{texto}</p>
-          </li>
+          </motion.li>
         ))}
       </ul>
-    </section>
+    </motion.section>
 
     {/* ── Tu recorrido en Ribeiro ── */}
-    <section id="ch-camino" className="ch-mvv ch-anchor" aria-labelledby="ch-camino-title">
+    <motion.section {...REVEAL} id="ch-camino" className="ch-mvv ch-anchor" aria-labelledby="ch-camino-title">
       <Banner id="ch-camino-title" titulo="Tu recorrido en Ribeiro">
         En cada momento de tu vida laboral, Capital Humano está con vos. Tocá cada etapa.
       </Banner>
       <Recorrido />
-    </section>
+    </motion.section>
 
     {/* ── ¿Qué te trae hoy? ── */}
-    <section id="ch-que-te-trae" className="ch-mvv ch-anchor" aria-labelledby="ch-que-te-trae-title">
+    <motion.section {...REVEAL} id="ch-que-te-trae" className="ch-mvv ch-anchor" aria-labelledby="ch-que-te-trae-title">
       <Banner id="ch-que-te-trae-title" titulo="¿Qué te trae hoy?">
         Elegí tu situación y te mostramos el camino más corto.
       </Banner>
       <QueTeTrae />
-    </section>
+    </motion.section>
 
     {/* ── Hacia dónde vamos ── */}
-    <section className="ch-mvv" aria-labelledby="ch-rumbo-title">
+    <motion.section {...REVEAL} className="ch-mvv" aria-labelledby="ch-rumbo-title">
       <Banner id="ch-rumbo-title" titulo="Hacia dónde vamos">
         Una estructura pensada para acompañar de manera más cercana y eficiente las necesidades del negocio.
       </Banner>
@@ -772,27 +910,27 @@ const PortalCapitalHumano = () => (
         </p>
         <ol className="ch-rumbo-hitos">
           {HITOS.map((h, i) => (
-            <li key={h.titulo}>
-              <span className="ch-rumbo-num">{i + 1}</span>
+            <motion.li key={h.titulo} {...enCascada(i, 0.1)}>
+              <motion.span className="ch-rumbo-num" initial={{ scale: 0 }} whileInView={{ scale: 1 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 300, damping: 16, delay: 0.2 + i * 0.15 }}>{i + 1}</motion.span>
               <strong>{h.titulo}</strong>
               <span className="ch-rumbo-cuando">{h.cuando}</span>
               <p>{h.texto}</p>
-            </li>
+            </motion.li>
           ))}
         </ol>
       </div>
-    </section>
+    </motion.section>
 
     {/* ── Nuestro equipo ── */}
-    <section id="ch-equipo" className="ch-mvv ch-anchor" aria-labelledby="ch-equipo-title">
+    <motion.section {...REVEAL} id="ch-equipo" className="ch-mvv ch-anchor" aria-labelledby="ch-equipo-title">
       <Banner id="ch-equipo-title" titulo="Nuestro equipo">
         {TOTAL_EQUIPO} personas en tres áreas, con un mismo propósito.
       </Banner>
       <Organigrama />
-    </section>
+    </motion.section>
 
     {/* ── Preguntas frecuentes ── */}
-    <section className="ch-mvv" aria-labelledby="ch-faq-title">
+    <motion.section {...REVEAL} className="ch-mvv" aria-labelledby="ch-faq-title">
       <Banner
         id="ch-faq-title"
         titulo="Preguntas frecuentes"
@@ -801,11 +939,12 @@ const PortalCapitalHumano = () => (
         Lo que más nos consultan sobre cómo trabaja el área.
       </Banner>
       <Faqs />
-    </section>
+    </motion.section>
 
     {/* ── Juego ── */}
     <SeccionJuego />
   </div>
+  </MotionConfig>
 );
 
 export default PortalCapitalHumano;
