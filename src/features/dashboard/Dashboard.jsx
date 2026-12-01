@@ -516,10 +516,10 @@ const Dashboard = () => {
 /* ── Ecosistema Hub ─────────────────────────────────────────────────────────── */
 const NODOS = [
   { label: 'Maquinaria',          estado: 'Disponible',    angle: 90,   url: 'https://maquinaria.ribeiro.ar' },
-  { label: 'SIGEP',               estado: 'Disponible',    angle: 30,   url: 'https://sigep.ribeiro-ar' },
-  { label: 'CMASS',               estado: 'En desarrollo', angle: -30,  url: null },
+  { label: 'SIGEP',               estado: 'Disponible',    angle: 30,   url: 'https://sigep.ribeiro.ar' },
+  { label: 'CMASS',               estado: 'Disponible',    angle: -30,  url: 'https://cmass.ribeiro.ar' },
   { label: 'Suite de Proveedores',estado: 'Disponible',    angle: -90,  url: 'https://www.ribeiro.ar/portal/login' },
-  { label: 'Reserva de recursos', estado: 'En desarrollo', angle: -150, url: null },
+  { label: 'Reserva de recursos', estado: 'Disponible',    angle: -150, url: 'https://recursos.ribeiro.ar' },
   { label: 'Resultados',          estado: 'Disponible',    angle: 150,  url: 'https://resultados.ribeiro.ar' },
 ];
 
