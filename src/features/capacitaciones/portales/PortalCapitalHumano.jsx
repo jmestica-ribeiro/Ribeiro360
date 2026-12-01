@@ -65,11 +65,13 @@ const Equipo = ({ className = 'ch-hero-crowd' }) => (
 );
 
 /** Banner negro de sección con la ilustración del equipo atenuada a la derecha. */
-const Banner = ({ id, titulo, children, accion }) => (
+const Banner = ({ id, titulo, children, accion, eyebrow, extra }) => (
   <div className="ch-banner">
     <div className="ch-banner-text">
+      {eyebrow && <span className="ch-eyebrow">{eyebrow}</span>}
       <h3 id={id}>{titulo}</h3>
       <p>{children}</p>
+      {extra}
     </div>
     <Equipo className="ch-banner-crowd" />
     {accion && <div className="ch-banner-accion">{accion}</div>}
@@ -477,6 +479,146 @@ const Faqs = () => {
   );
 };
 
+// ── Juego: ¿Sabés a quién consultar? ────────────────────────────────────────
+// Situaciones del juego: `texto` ya incluye la pregunta; `porque` se muestra al responder.
+const AREAS_JUEGO = [
+  { area: TALENTO.area, icon: TrendingUp },
+  { area: LIQUIDACIONES.area, icon: ReceiptText },
+  { area: RELACIONES.area, icon: ShieldCheck },
+];
+const SITUACIONES_JUEGO = [
+  {
+    texto: 'Tu líder necesita sumar una persona al equipo. ¿Quién lleva adelante la búsqueda?',
+    area: TALENTO.area,
+    porque: 'Talento y Desarrollo lidera el reclutamiento y la selección.',
+  },
+  {
+    texto: 'Ves una diferencia en tu recibo de sueldo de este mes. ¿A quién le consultás?',
+    area: LIQUIDACIONES.area,
+    porque: 'Liquidaciones y Operaciones de RRHH lidera la liquidación de haberes.',
+  },
+  {
+    texto: 'Sos supervisor y tenés una situación con un delegado que no sabés cómo manejar.',
+    area: RELACIONES.area,
+    porque: 'Relaciones Laborales y Compliance trabaja con delegados y representantes gremiales y asesora a los líderes.',
+  },
+  {
+    texto: 'Querés hacer una capacitación para mejorar en tu puesto.',
+    area: TALENTO.area,
+    porque: 'Talento y Desarrollo tiene a su cargo el desarrollo y la capacitación.',
+  },
+  {
+    texto: 'Mañana no vas a poder ir a trabajar. ¿Cuánto tiempo tenés para avisar a tu superior inmediato?',
+    area: LIQUIDACIONES.area,
+    porque: 'Las primeras 2 horas de la jornada. Después presentás la justificación. Es parte de lo que gestiona Liquidaciones y Operaciones de RRHH.',
+  },
+  {
+    texto: 'Necesitás que quede registrado un cambio en tu información personal.',
+    area: LIQUIDACIONES.area,
+    porque: 'La gestión de la información y las operaciones de RRHH están en Liquidaciones y Operaciones.',
+  },
+  {
+    texto: 'Tenés una duda sobre lo que dice la normativa laboral para tu caso.',
+    area: RELACIONES.area,
+    porque: 'Relaciones Laborales y Compliance vela por el cumplimiento de la normativa laboral vigente.',
+  },
+];
+const NUMEROS = ['Cero', 'Una', 'Dos', 'Tres', 'Cuatro', 'Cinco', 'Seis', 'Siete', 'Ocho', 'Nueve', 'Diez'];
+const CANT_SITUACIONES = NUMEROS[SITUACIONES_JUEGO.length] ?? String(SITUACIONES_JUEGO.length);
+
+const Juego = ({ onCerrar }) => {
+  const [i, setI] = useState(0);
+  const [elegida, setElegida] = useState(null);
+  const [aciertos, setAciertos] = useState(0);
+  const [fin, setFin] = useState(false);
+  const total = SITUACIONES_JUEGO.length;
+  const sit = SITUACIONES_JUEGO[i];
+  const correcta = elegida === sit?.area;
+
+  const elegir = (area) => {
+    if (elegida) return;
+    setElegida(area);
+    if (area === sit.area) setAciertos(n => n + 1);
+  };
+  const siguiente = () => {
+    if (i + 1 >= total) { setFin(true); return; }
+    setI(i + 1);
+    setElegida(null);
+  };
+  const reiniciar = () => { setI(0); setElegida(null); setAciertos(0); setFin(false); };
+
+  if (fin) {
+    const msg = aciertos === total
+      ? '¡Perfecto! Sabés exactamente a quién recurrir.'
+      : aciertos >= total / 2
+        ? '¡Muy bien! Ya conocés bastante cómo trabaja Capital Humano.'
+        : 'Ahora ya sabés un poco más. Revisá "Nuestro equipo" para tenerlo a mano.';
+    return (
+      <div className="ch-card ch-juego ch-juego-fin" role="status">
+        <span className="ch-juego-score">{aciertos}/{total}</span>
+        <h4>{msg}</h4>
+        <div className="ch-juego-acciones">
+          <button type="button" className="ch-btn-sm" onClick={reiniciar}>Jugar de nuevo</button>
+          <button type="button" className="ch-btn-sm ghost" onClick={() => irA('ch-equipo')}>Ver el equipo</button>
+          <button type="button" className="ch-btn-sm ghost" onClick={onCerrar}>Cerrar</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ch-card ch-juego">
+      <div className="ch-juego-head">
+        <span className="ch-eyebrow ch-eyebrow--ink">Situación {i + 1} de {total}</span>
+        <div className="ch-juego-progress" aria-hidden="true"><span style={{ width: `${((i + (elegida ? 1 : 0)) / total) * 100}%` }} /></div>
+      </div>
+      <h4 className="ch-juego-pregunta">{sit.texto}</h4>
+      <div className="ch-juego-opciones">
+        {AREAS_JUEGO.map(({ area, icon: Icon }) => {
+          const estado = !elegida ? '' : area === sit.area ? ' ok' : area === elegida ? ' mal' : '';
+          return (
+            <button key={area} type="button" className={`ch-juego-op${estado}`} onClick={() => elegir(area)} disabled={!!elegida} aria-pressed={elegida === area}>
+              <Icon size={18} />
+              <span>{area}</span>
+            </button>
+          );
+        })}
+      </div>
+      {elegida && (
+        <>
+          <p className="ch-juego-feedback" role="status">
+            {correcta ? '¡Correcto! ' : 'Casi. '}{sit.porque}
+          </p>
+          <div>
+            <button type="button" className="ch-btn-sm" onClick={siguiente}>{i + 1 >= total ? 'Ver resultado' : 'Siguiente'}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+const SeccionJuego = () => {
+  const [jugando, setJugando] = useState(false);
+  return (
+    <section id="ch-juego" className="ch-mvv ch-anchor" aria-labelledby="ch-juego-title">
+      <Banner
+        id="ch-juego-title"
+        eyebrow="Juego"
+        titulo="¿Sabés a quién consultar?"
+        extra={!jugando && (
+          <button type="button" className="ch-btn primary ch-juego-start" onClick={() => setJugando(true)}>
+            <Star size={17} /> Jugar ahora
+          </button>
+        )}
+      >
+        {CANT_SITUACIONES} situaciones de todos los días. Poné a prueba cuánto conocés a Capital Humano.
+      </Banner>
+      {jugando && <Juego onCerrar={() => setJugando(false)} />}
+    </section>
+  );
+};
+
 const PortalCapitalHumano = () => (
   <div className="ch">
     {/* ── Hero ── */}
@@ -660,6 +802,9 @@ const PortalCapitalHumano = () => (
       </Banner>
       <Faqs />
     </section>
+
+    {/* ── Juego ── */}
+    <SeccionJuego />
   </div>
 );
 
