@@ -24,6 +24,7 @@ import { Select } from '../../../components/common';
 import { notificarDocumentoPublicado, notificarCircuitoSGI } from '../../../lib/notificaciones';
 import SgiNotifConfig from './SgiNotifConfig';
 import SgiCircuitoConfig from './SgiCircuitoConfig';
+import IncEventoNotifConfig from './IncEventoNotifConfig';
 
 const initials = (name = '') =>
   name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || '?';
@@ -702,6 +703,7 @@ const SGITab = () => {
     <div className="admin-list-panel adm-panel">
       <SgiCircuitoConfig ejemplo={ejemploNotif} />
       <SgiNotifConfig ejemplo={ejemploNotif} />
+      <IncEventoNotifConfig />
 
       <section className="adm-section">
         <div className="admin-list-header">

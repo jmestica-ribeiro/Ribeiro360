@@ -1,0 +1,81 @@
+-- Difusión por email de los Eventos (incidentes tipo 'Evento') recién cargados.
+-- Los destinatarios (correos libres y/o usuarios) se editan en Admin › SGI › Difusión de eventos.
+
+-- Marca anti-duplicados: un evento se difunde una sola vez.
+alter table inc_incidentes add column if not exists difusion_notificada_at timestamptz;
+
+-- Lista de difusión del "Reporte Inicial de Incidentes" de CMASS.
+insert into notif_config (key, enabled, opciones) values (
+  'inc_evento_difusion',
+  true,
+  jsonb_build_object(
+    'usuarios_ids', '[]'::jsonb,
+    'mensaje_extra', '',
+    'emails', to_jsonb(array[
+      'daniel@ribeirosrl.com.ar',
+      'pablo@ribeirosrl.com.ar',
+      'raul@ribeirosrl.com.ar',
+      'cesar.catalan@ribeirosrl.com.ar',
+      'guillermo.gesualdo@ribeirosrl.com.ar',
+      'rt@ribeirosrl.com.ar',
+      'supervisores@ribeirosrl.com.ar',
+      'equipocmass@ribeirosrl.com.ar',
+      'carolina.bordon@ribeirosrl.com.ar',
+      'cesar.schiel@ribeirosrl.com.ar',
+      'francisco.gago@ribeirosrl.com.ar',
+      'mario.pujada@ribeirosrl.com.ar',
+      'juan.villanueva@ribeirosrl.com.ar',
+      'silvio.herrera@ribeirosrl.com.ar',
+      'fermin.quiroga@ribeirosrl.com.ar',
+      'gustavo.ferreras@ribeirosrl.com.ar',
+      'juan.ponce@ribeirosrl.com.ar',
+      'carina.fiocchetta@ribeirosrl.com.ar',
+      'marcelo.banacloy@ribeirosrl.com.ar',
+      'yesica.rodriguez@ribeirosrl.com.ar',
+      'juan.mestica@ribeirosrl.com.ar',
+      'tania.bertin@ribeirosrl.com.ar',
+      'diego.vigil@ribeirosrl.com.ar',
+      'juanmanuel.gomezformini@ribeirosrl.com.ar',
+      'jonathan.romero@ribeirosrl.com.ar',
+      'emiliano.pinotti@ribeirosrl.com.ar',
+      'ricardo.cadario@ribeirosrl.com.ar',
+      'franco.calzetta@ribeirosrl.com.ar',
+      'martin.diaz@ribeirosrl.com.ar',
+      'elias.sanhueza@ribeirosrl.com.ar',
+      'lautaro.ponce@ribeirosrl.com.ar',
+      'matias.robbiati@ribeirosrl.com.ar',
+      'gisella.hernandez@ribeirosrl.com.ar',
+      'vanina.gatica@ribeirosrl.com.ar',
+      'natalia.pereyra@ribeirosrl.com.ar',
+      'maria.rodio@ribeirosrl.com.ar',
+      'romina.lucero@ribeirosrl.com.ar',
+      'evelyn.sura@ribeirosrl.com.ar',
+      'antonella.lupori@ribeirosrl.com.ar',
+      'aldana.pastran@ribeirosrl.com.ar',
+      'esteban.barizone@ribeirosrl.com.ar',
+      'sebastian.marano@ribeirosrl.com.ar',
+      'antonela.espinosa@ribeirosrl.com.ar',
+      'rodrigo.paredes@ribeirosrl.com.ar',
+      'gonzalo.urrutia@ribeirosrl.com.ar',
+      'armando.delaplataguanco@ribeirosrl.com.ar',
+      'lorena.munoz@ribeirosrl.com.ar',
+      'mauricio.castillo@ribeirosrl.com.ar',
+      'javier.munoz@ribeirosrl.com.ar',
+      'roman.coronel@ribeirosrl.com.ar',
+      'silvana.godoy@ribeirosrl.com.ar',
+      'manuel.norval@ribeirosrl.com.ar',
+      'mayra.pochetti@ribeirosrl.com.ar',
+      'luis.paez@ribeirosrl.com.ar',
+      'seyla.ortiz@ribeirosrl.com.ar',
+      'priscila.moreno@bbl.ar',
+      'lara.perez@ribeirosrl.com.ar',
+      'cristian.nunez@bbl.ar',
+      'ximena.ikaczyk@ribeirosrl.com.ar',
+      'alejandro.diaz@ribeirosrl.com.ar',
+      'loriana.vissani@ribeirosrl.com.ar',
+      'juan.lombardi@ribeirosrl.com.ar',
+      'rocio.lascano@ribeirosrl.com.ar'
+    ])
+  )
+) on conflict (key) do update
+  set opciones = notif_config.opciones || jsonb_build_object('emails', excluded.opciones -> 'emails');

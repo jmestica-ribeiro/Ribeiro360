@@ -1,0 +1,40 @@
+/* Admin › SGI › Difusión de eventos */
+.ince-email-add { display: flex; gap: var(--space-2, 8px); align-items: center; }
+.ince-email-add .form-control { flex: 1; min-width: 0; }
+.ince-error { display: block; margin-top: 6px; font-size: 12px; color: var(--destructive); }
+
+.ince-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--space-3, 12px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ince-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 13px;
+}
+.ince-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ince-chip svg { color: var(--ink-muted); flex-shrink: 0; }
+.ince-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.ince-chip button:hover { background: var(--accent-soft); color: var(--accent-ink); }

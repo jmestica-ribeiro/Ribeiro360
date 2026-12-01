@@ -9,6 +9,7 @@ import { matchGerencia } from '../../../lib/gerencias';
 const GERENCIAS = ['Servicios', 'Obras', 'CMASS', 'Administración, Finanzas y TI', 'RRHH', 'Institucional'];
 import { useAuth } from '../../../contexts/AuthContext';
 import { insertIncidenteConNumeroUnico, uploadIncAdjunto } from '../../../services/incidentesService';
+import { notificarEventoDifusion } from '../../../lib/notificaciones';
 import './IncidenteEvento.css';
 import './IncidenteFormRedesign.css';
 
@@ -96,6 +97,9 @@ export default function IncidenteEventoWIP() {
           })
         );
       }
+
+      // Difusión por email a la lista configurada en Admin › SGI (después de subir adjuntos)
+      if (nuevo?.id) notificarEventoDifusion({ incidenteId: nuevo.id });
 
       setSaved(true);
       setTimeout(() => navigate('/sgi/incidentes'), 1800);

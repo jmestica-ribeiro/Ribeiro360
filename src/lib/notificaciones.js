@@ -137,6 +137,22 @@ export function notificarDocumentoPublicado({ versionId }) {
     .catch(err => console.warn('[notif] sgi publicado invoke failed:', err?.message));
 }
 
+// ── notificarEventoDifusion ────────────────────────────────────────────────────
+
+/**
+ * Difunde por email un Evento recién cargado a la lista configurada en Admin › SGI.
+ * La Edge Function lee los datos y destinatarios de la DB y evita reenvíos.
+ */
+export function notificarEventoDifusion({ incidenteId }) {
+  if (!incidenteId) return;
+  supabase.functions
+    .invoke('send-nc-email', { body: { notifType: 'inc_evento', incidenteId } })
+    .then(({ error: fnErr }) => {
+      if (fnErr) console.warn('[notif] evento difusion email error:', fnErr.message);
+    })
+    .catch(err => console.warn('[notif] evento difusion invoke failed:', err?.message));
+}
+
 // ── notificarAccionIncidente ───────────────────────────────────────────────────
 
 /**

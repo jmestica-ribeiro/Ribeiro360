@@ -133,6 +133,76 @@ function buildIncHtml(fullName: string, incidenteNumero: string, accionDescripci
   });
 }
 
+// ── Difusión de Eventos (incidentes tipo 'Evento') ───────────────────────────
+
+type EventoDifusion = {
+  id: string; numero: string; fecha?: string | null; hora?: string | null; lugar?: string | null;
+  gerencia?: string | null; afectado?: string | null; reporta?: string | null;
+  descripcion?: string | null; acciones?: string | null; adjuntos?: number; mensajeExtra?: string | null;
+};
+
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+function fechaCorta(iso?: string | null): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
+function eventoSubject(d: EventoDifusion): string {
+  return `Reporte Inicial de Incidentes · ${d.numero}${d.lugar ? ` · ${d.lugar}` : ''}`;
+}
+
+// Formato del aviso histórico de CMASS (Reporte Inicial de Incidentes).
+function buildEventoDifusionHtml(d: EventoDifusion): string {
+  const p = 'margin:0 0 16px;font-size:15px;color:#222;line-height:1.55;';
+  const campo = (label: string, valor?: string | null) => `
+          <p style="${p}"><strong style="color:#111;">${label}</strong><br /><span style="white-space:pre-line;">${valor?.trim() ? escapeHtml(valor.trim()) : '—'}</span></p>`;
+  const extra = d.mensajeExtra?.trim()
+    ? `<p style="${p}white-space:pre-line;">${escapeHtml(d.mensajeExtra.trim())}</p>`
+    : '';
+  const adjuntos = d.adjuntos
+    ? `<p style="${p}">Adjuntos: ${d.adjuntos} ${d.adjuntos === 1 ? 'archivo' : 'archivos'}, disponibles en Ribeiro 360.</p>`
+    : '';
+  return `<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Reporte Inicial de Incidentes</title></head>
+<body style="margin:0;padding:0;background:#ffffff;font-family:Calibri,'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 16px;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;"><tr><td>
+          <p style="${p}">Buenas. Mediante el presente comunicamos que se ha generado un nuevo Reporte Inicial de Incidentes (<strong>${escapeHtml(d.numero)}</strong>):</p>
+          ${extra}${campo('Apellido y nombre de quien informa:', d.reporta)}${campo('Fecha de ocurrencia:', fechaCorta(d.fecha))}${campo('Hora apróximada de ocurrencia:', d.hora)}${campo('Tipo de Incidente:', 'Evento')}${campo('Zona/área de ocurrencia:', d.gerencia)}${campo('Lugar de ocurrencia:', d.lugar)}${campo('Descripción del Incidente:', d.descripcion)}${campo('Apellido y nombre de personal afectado (si corresponde):', d.afectado)}${campo('Acciones inmediatas realizadas:', d.acciones)}
+          ${adjuntos}
+          <p style="${p}"><a href="${APP_URL}/sgi/incidentes/${encodeURIComponent(d.id)}" style="color:#1a56db;">Ver el reporte en Ribeiro 360</a></p>
+          <p style="${p}">Queda usted notificado. Se trabaja en ampliar dicha información.</p>
+          <p style="${p}">Saludos cordiales</p>
+          <p style="margin:0;font-size:14px;color:#222;line-height:1.5;"><strong>Dpto. CMASS - RIBEIRO SRL</strong></p>
+          <p style="margin:8px 0 0;font-size:13px;color:#555;line-height:1.5;">Ruta Prov 34 – KM 5.606<br />8201 - 25 de Mayo - La Pampa – Argentina<br /><a href="https://www.ribeiro.ar" style="color:#555;">www.ribeiro.ar</a></p>
+    </td></tr></table>
+  </td></tr></table>
+</body>
+</html>`;
+}
+
+/** Destinatarios de la difusión: correos libres + usuarios elegidos (sin duplicados). */
+async function destinatariosDifusion(
+  admin: ReturnType<typeof getAdminClient>, emails: unknown, usuariosIds: unknown,
+): Promise<{ email: string; nombre: string }[]> {
+  const porEmail = new Map<string, { email: string; nombre: string }>();
+  const ids = Array.isArray(usuariosIds) ? usuariosIds.filter((x): x is string => typeof x === 'string') : [];
+  if (ids.length) {
+    const { data } = await admin.from('profiles').select('full_name, email').in('id', ids).not('email', 'is', null).or('is_active.eq.true,is_active.is.null');
+    for (const p of (data ?? []) as { full_name: string | null; email: string }[]) {
+      porEmail.set(p.email.toLowerCase(), { email: p.email, nombre: p.full_name?.split(' ')[0] || 'equipo' });
+    }
+  }
+  for (const e of Array.isArray(emails) ? emails : []) {
+    const email = String(e ?? '').trim();
+    if (!EMAIL_RE.test(email) || porEmail.has(email.toLowerCase())) continue;
+    porEmail.set(email.toLowerCase(), { email, nombre: 'equipo' });
+  }
+  return [...porEmail.values()];
+}
+
 function buildCursoHtml(fullName: string, cursoTitulo: string, cursoId: string): string {
   return emailLayout({
     primerNombre: fullName?.split(' ')[0] ?? 'Hola',
@@ -645,6 +715,88 @@ serve(async (req: Request) => {
 
       await sendEmail(resendKey, profile.email, `Nueva acción correctiva en ${incidenteNumero} · Ribeiro 360`, buildIncHtml(profile.full_name, incidenteNumero, accionDescripcion ?? '', incidenteId));
       return new Response(JSON.stringify({ ok: true, sent: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    // ── Difusión de un Evento recién cargado ──────────────────────────────
+    // mode 'send'    → { incidenteId }. Datos y destinatarios se leen en el servidor
+    //                  (notif_config 'inc_evento_difusion'); se marca el evento para no reenviar.
+    // mode 'preview' → (admin) asunto + HTML de muestra, sin enviar.
+    // mode 'test'    → (admin) envía la muestra solo al admin que lo pide.
+    if (notifType === 'inc_evento') {
+      const mode: string = body.mode ?? 'send';
+
+      if (mode === 'preview' || mode === 'test') {
+        await requireAdminRole(adminClient, authUser.id);
+        const { data: ultimo } = await adminClient
+          .from('inc_incidentes')
+          .select('id, numero, fecha, hora_evento, lugar, gerencia, involucrados, nombre_reporta, descripcion, acciones_inmediatas')
+          .eq('tipo', 'Evento')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const sample: EventoDifusion = ultimo
+          ? {
+              id: ultimo.id, numero: ultimo.numero, fecha: ultimo.fecha, hora: ultimo.hora_evento, lugar: ultimo.lugar,
+              gerencia: ultimo.gerencia, afectado: (ultimo.involucrados as { nombre?: string }[] | null)?.[0]?.nombre ?? null,
+              reporta: ultimo.nombre_reporta, descripcion: ultimo.descripcion, acciones: ultimo.acciones_inmediatas,
+              mensajeExtra: body.mensajeExtra ?? null,
+            }
+          : {
+              id: 'preview', numero: `EV-${new Date().getFullYear()}-001`, fecha: new Date().toISOString().slice(0, 10), hora: '10:30',
+              lugar: 'Obra de ejemplo', gerencia: 'Servicios', afectado: 'Nombre del afectado', reporta: 'Nombre de quien reporta',
+              descripcion: 'Descripción del evento tal como la carga quien lo reporta.',
+              acciones: 'Acciones inmediatas tomadas en el lugar.', mensajeExtra: body.mensajeExtra ?? null,
+            };
+        const { data: me } = await adminClient.from('profiles').select('full_name, email').eq('id', authUser.id).single();
+        if (mode === 'preview') return json({ ok: true, subject: eventoSubject(sample), html: buildEventoDifusionHtml(sample) });
+        const to = me?.email ?? authUser.email;
+        if (!to) return json({ error: 'Tu usuario no tiene email' }, 400);
+        await sendEmail(resendKey, to, `[PRUEBA] ${eventoSubject(sample)}`, buildEventoDifusionHtml(sample));
+        return json({ ok: true, sent: 1, to });
+      }
+
+      const { incidenteId } = body;
+      if (!incidenteId) return json({ error: 'Falta incidenteId' }, 400);
+
+      const { data: cfg } = await adminClient.from('notif_config').select('enabled, opciones').eq('key', 'inc_evento_difusion').maybeSingle();
+      const op = (cfg?.opciones ?? {}) as Record<string, unknown>;
+      if (!cfg?.enabled) return json({ ok: true, sent: 0, skipped: 'deshabilitado' });
+
+      const { data: inc, error: iErr } = await adminClient
+        .from('inc_incidentes')
+        .select('id, tipo, numero, fecha, hora_evento, lugar, gerencia, involucrados, nombre_reporta, descripcion, acciones_inmediatas, created_at, difusion_notificada_at')
+        .eq('id', incidenteId)
+        .single();
+      if (iErr || !inc) return json({ error: 'Evento no encontrado' }, 404);
+      if (inc.tipo !== 'Evento') return json({ ok: true, sent: 0, skipped: 'no_evento' });
+      if (inc.difusion_notificada_at) return json({ ok: true, sent: 0, skipped: 'ya_notificado' });
+      // Solo eventos recién cargados: no se puede disparar la difusión de eventos viejos.
+      if (Date.now() - new Date(inc.created_at).getTime() > 24 * 3600 * 1000) return json({ ok: true, sent: 0, skipped: 'antiguo' });
+
+      const destinatarios = await destinatariosDifusion(adminClient, op.emails, op.usuarios_ids);
+      if (!destinatarios.length) return json({ ok: true, sent: 0, skipped: 'sin_destinatarios' });
+
+      // Marca condicional antes de enviar: dos llamadas simultáneas no pueden enviar dos veces.
+      const { data: claimed } = await adminClient
+        .from('inc_incidentes')
+        .update({ difusion_notificada_at: new Date().toISOString() })
+        .eq('id', inc.id)
+        .is('difusion_notificada_at', null)
+        .select('id');
+      if (!claimed?.length) return json({ ok: true, sent: 0, skipped: 'ya_notificado' });
+
+      const { data: archivos } = await adminClient.storage.from('inc-adjuntos').list(inc.id, { limit: 100 });
+      const data: EventoDifusion = {
+        id: inc.id, numero: inc.numero, fecha: inc.fecha, hora: inc.hora_evento, lugar: inc.lugar, gerencia: inc.gerencia,
+        afectado: (inc.involucrados as { nombre?: string }[] | null)?.[0]?.nombre ?? null,
+        reporta: inc.nombre_reporta, descripcion: inc.descripcion, acciones: inc.acciones_inmediatas,
+        adjuntos: (archivos ?? []).filter(f => f.name && !f.name.startsWith('.')).length,
+        mensajeExtra: (op.mensaje_extra as string) || null,
+      };
+      const subject = eventoSubject(data);
+      const result = await sendBatch(resendKey, destinatarios.map(d => ({ to: d.email, subject, html: buildEventoDifusionHtml(data) })));
+      if (result.failed) console.error('[send-nc-email] inc_evento fallos:', result.failed);
+      return json({ ok: true, ...result });
     }
 
     // ── Cursos: matching por visibilidad ──────────────────────────────────

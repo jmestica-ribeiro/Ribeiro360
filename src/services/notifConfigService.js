@@ -16,6 +16,14 @@ export const SGI_PUBLICADO_DEFAULTS = {
   },
 };
 
+export const NOTIF_INC_EVENTO = 'inc_evento_difusion';
+
+/** Difusión por email de Eventos nuevos: sin destinatarios no se envía nada. */
+export const INC_EVENTO_DEFAULTS = {
+  enabled: true,
+  opciones: { emails: [], usuarios_ids: [], mensaje_extra: '' },
+};
+
 export const SGI_CIRCUITO = 'sgi_circuito_aprobacion';
 
 /** Valores por defecto del circuito de aprobación SGI (deben coincidir con _shared/sgiCircuito.ts). */
@@ -116,5 +124,18 @@ export async function sendTestEmailSgiPublicado(sample) {
     body: { notifType: 'sgi_publicado', mode: 'test', ...sample },
   });
   if (error) console.error('[notifConfigService] sendTestEmailSgiPublicado:', error.message);
+  return { data, error };
+}
+
+/**
+ * Vista previa / prueba del email de difusión de Eventos (solo admins).
+ * Usa el último Evento cargado como muestra.
+ * @param {'preview'|'test'} mode
+ */
+export async function emailEventoDifusion(mode, { mensajeExtra } = {}) {
+  const { data, error } = await supabase.functions.invoke('send-nc-email', {
+    body: { notifType: 'inc_evento', mode, mensajeExtra },
+  });
+  if (error) console.error(`[notifConfigService] emailEventoDifusion (${mode}):`, error.message);
   return { data, error };
 }
