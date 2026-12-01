@@ -48,6 +48,13 @@ const ProtectedRoute = ({ children, requireAdmin = false, requireSgiWrite = fals
     if (dest !== '/' && dest !== '/login') sessionStorage.setItem(RETURN_KEY, dest);
     return <Navigate to="/login" replace />;
   }
+  // Al volver del login de Microsoft, Supabase redirige al origen (/):
+  // si había una página pendiente, vamos ahí en lugar de quedarnos en el inicio.
+  const returnTo = sessionStorage.getItem(RETURN_KEY);
+  if (returnTo) {
+    sessionStorage.removeItem(RETURN_KEY);
+    if (returnTo !== window.location.pathname + window.location.search) return <Navigate to={returnTo} replace />;
+  }
   if (requireAdmin && !isAdmin) return <Navigate to="/" replace />;
   if (requireSgiWrite && !isSgiWriter) return <Navigate to="/sgi" replace />;
   return children;
