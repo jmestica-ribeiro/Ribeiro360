@@ -56,11 +56,11 @@ const PLATAFORMAS = [
   {
     label: 'Cámaras',
     desc: 'Visualización de cámaras.',
-    url: 'https://socks-donation-bidder-teeth.trycloudflare.com',
+    url: 'https://flexibility-never-designation-regulations.trycloudflare.com',
     gradient: 'linear-gradient(135deg, #1e1b4b 0%, #4338ca 100%)',
     emoji: '📹',
     tag: 'Seguridad',
-    codigo: 'QSP4-E39E',
+    codigo: '559716',
   },
 ];
 
