@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatFecha } from '../../../lib/fechas';
-import { AlertTriangle, Plus, AlertCircle } from 'lucide-react';
+import { AlertTriangle, Plus, AlertCircle, Megaphone } from 'lucide-react';
 import { Select } from '../../../components/common';
 import { fetchIncidentesAbiertos, fetchIncidentesGerencias, fetchIncidentesSitios, fetchIncidentes } from '../../../services/sgiService';
 import './Incidentes.css';
@@ -28,6 +28,14 @@ const CLASIFICACION_FILTERS = [
   { label: 'Crítica',   value: 'Crítica',   color: '#E71D36' },
   { label: 'Mayor',     value: 'Mayor',     color: '#8B5CF6' },
 ];
+
+const CLASE_FILTERS = [
+  { label: 'Todos',      value: null },
+  { label: 'Incidentes', value: 'incidente' },
+  { label: 'Eventos',    value: 'evento' },
+];
+
+const esEvento = (h) => h.tipo === 'Evento';
 
 const formatDate = (dateStr) => formatFecha(dateStr);
 
@@ -58,6 +66,7 @@ export default function Incidentes() {
   const [sitios, setSitios] = useState([]);
   const [tipoIncidenteFilter, setTipoIncidenteFilter] = useState(null);
   const [clasificacionFilter, setClasificacionFilter] = useState(null);
+  const [claseFilter, setClaseFilter] = useState(null); // null | 'incidente' | 'evento'
 
   useEffect(() => {
     fetchIncidentesAbiertos().then(({ data }) => setAllAbiertos(data ?? []));
@@ -73,6 +82,7 @@ export default function Incidentes() {
     try {
       const { data, error } = await fetchIncidentes({
         estado: estadoFilter,
+        clase: claseFilter,
         fechaDesde,
         fechaHasta,
         paso: pasoFilter,
@@ -88,14 +98,17 @@ export default function Incidentes() {
     } finally {
       setLoading(false);
     }
-  }, [estadoFilter, fechaDesde, fechaHasta, pasoFilter, gerenciaFilter, sitioFilter, tipoIncidenteFilter, clasificacionFilter]);
+  }, [estadoFilter, claseFilter, fechaDesde, fechaHasta, pasoFilter, gerenciaFilter, sitioFilter, tipoIncidenteFilter, clasificacionFilter]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Los pasos son del circuito de incidentes: los Eventos (reporte inicial) se cuentan aparte.
+  const incidentesAbiertos = allAbiertos.filter(h => !esEvento(h));
+  const eventosAbiertos = allAbiertos.length - incidentesAbiertos.length;
   const countByPaso = PASOS.map(({ paso }) =>
-    allAbiertos.filter(h => (h.paso_actual || 1) === paso).length
+    incidentesAbiertos.filter(h => (h.paso_actual || 1) === paso).length
   );
-  const totalAbiertos = allAbiertos.length;
+  const totalAbiertos = incidentesAbiertos.length;
 
   return (
     <div className="inc-container">
@@ -120,7 +133,7 @@ export default function Incidentes() {
       <div className="inc-paso-summary">
         <div
           className={`inc-paso-summary-card inc-paso-total${pasoFilter === null ? ' inc-paso-active' : ''}`}
-          onClick={() => { setPasoFilter(null); setEstadoFilter('todos'); }}
+          onClick={() => { setPasoFilter(null); setEstadoFilter('todos'); setClaseFilter(null); }}
         >
           <div className="inc-paso-summary-badge inc-paso-total-badge">∑</div>
           <span className="inc-paso-summary-count">{totalAbiertos}</span>
@@ -130,7 +143,7 @@ export default function Incidentes() {
           <div
             key={paso}
             className={`inc-paso-summary-card${pasoFilter === paso ? ' inc-paso-active' : ''}${countByPaso[i] === 0 ? ' inc-paso-empty' : ''}`}
-            onClick={() => { setPasoFilter(pasoFilter === paso ? null : paso); setEstadoFilter('abierto'); }}
+            onClick={() => { setPasoFilter(pasoFilter === paso ? null : paso); setEstadoFilter('abierto'); if (claseFilter === 'evento') setClaseFilter(null); }}
           >
             <div className="inc-paso-summary-badge">{paso}</div>
             <span className="inc-paso-summary-count">{countByPaso[i]}</span>
@@ -176,6 +189,20 @@ export default function Incidentes() {
             {sitioFilter && (
               <button className="inc-filter-clear" onClick={() => setSitioFilter('')} title="Limpiar sitio">✕</button>
             )}
+          </div>
+
+          <div className="inc-estado-toggle" role="group" aria-label="Incidentes o eventos">
+            {CLASE_FILTERS.map(c => (
+              <button
+                key={c.label}
+                className={`inc-estado-btn${claseFilter === c.value ? ' active' : ''}${c.value === 'evento' ? ' inc-clase-evento' : ''}`}
+                onClick={() => { setClaseFilter(c.value); if (c.value === 'evento') setPasoFilter(null); }}
+              >
+                {c.value === 'evento' && <Megaphone size={13} aria-hidden="true" />}
+                {c.label}
+                {c.value === 'evento' && eventosAbiertos > 0 && <span className="inc-clase-count" title="Eventos abiertos">{eventosAbiertos}</span>}
+              </button>
+            ))}
           </div>
 
           <div className="inc-estado-toggle">
@@ -246,9 +273,9 @@ export default function Incidentes() {
                     <div className="inc-empty-icon">
                       <AlertCircle size={26} />
                     </div>
-                    <p>No hay incidentes registrados</p>
+                    <p>{claseFilter === 'evento' ? 'No hay eventos registrados' : 'No hay incidentes registrados'}</p>
                     <span>
-                      {estadoFilter !== 'todos'
+                      {estadoFilter !== 'todos' || claseFilter
                         ? 'Intenta cambiar los filtros aplicados'
                         : 'Registrá el primer incidente con el botón "Nuevo Incidente"'}
                     </span>
@@ -260,9 +287,11 @@ export default function Incidentes() {
                 const paso = h.paso_actual || 1;
                 const pct = Math.round((paso / PASOS.length) * 100);
                 return (
-                  <tr key={h.id} onClick={() => navigate(`/sgi/incidentes/${h.id}`)}>
+                  <tr key={h.id} className={esEvento(h) ? 'inc-row-evento' : undefined} onClick={() => navigate(`/sgi/incidentes/${h.id}`)}>
                     <td>
-                      {h.tipo_incidente && (
+                      {esEvento(h) ? (
+                        <span className="inc-tipo-badge inc-tipo-evento"><Megaphone size={11} aria-hidden="true" /> Evento</span>
+                      ) : h.tipo_incidente && (
                         <span className={`inc-tipo-badge ${h.tipo_incidente.replace(' ', '-')}`}>{h.tipo_incidente}</span>
                       )}
                     </td>
@@ -283,12 +312,15 @@ export default function Incidentes() {
                       <span className="inc-gerencia">{h.gerencia || '—'}</span>
                     </td>
                     <td>
-                      <span className="inc-gerencia">{h.sitio || '—'}</span>
+                      <span className="inc-gerencia">{(esEvento(h) ? h.lugar : h.sitio) || '—'}</span>
                     </td>
                     <td>
-                      <span className="inc-emisor">{h.emisor_nombre || '—'}</span>
+                      <span className="inc-emisor">{h.emisor_nombre || h.nombre_reporta || '—'}</span>
                     </td>
                     <td>
+                      {esEvento(h) ? (
+                        <span className="inc-evento-reporte">Reporte inicial</span>
+                      ) : (
                       <div className="inc-paso-cell">
                         <svg width="34" height="34" viewBox="0 0 36 36" className="inc-paso-ring">
                           <circle cx="18" cy="18" r="14" className="inc-paso-ring-bg" />
@@ -298,6 +330,7 @@ export default function Incidentes() {
                         </svg>
                         <span className="inc-paso-label">Paso {paso}/{PASOS.length}</span>
                       </div>
+                      )}
                     </td>
                     <td>
                       <span className={`inc-estado-badge ${h.estado}`}>{h.estado}</span>

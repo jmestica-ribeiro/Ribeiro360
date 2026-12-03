@@ -211,7 +211,7 @@ const IncEventoNotifConfig = () => {
   const activo = form.enabled && totalDestinatarios > 0;
 
   return (
-    <section className="adm-section">
+    <section className="adm-section ince-config">
       <div className="admin-list-header">
         <div>
           <h3>
@@ -312,7 +312,8 @@ const IncEventoNotifConfig = () => {
             ) : (
               <div className="sgin-mail-loading"><LoadingSpinner /></div>
             )}
-            <p className="sgin-note"><Mail size={12} strokeWidth={1.5} /> La vista previa usa el último Evento cargado como ejemplo.</p>
+            <p className="sgin-note"><Mail size={12} strokeWidth={1.5} /> La vista previa usa el último Evento cargado como ejemplo
+              {preview?.fotosEjemplo ? ' (las fotos son ilustrativas: todavía no hay Eventos con fotos)' : ''}.</p>
           </div>
         </div>
       </div>

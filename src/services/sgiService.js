@@ -524,7 +524,7 @@ export async function fetchSgiEstadisticasData() {
 export async function fetchNcHallazgosAbiertos() {
   const { data, error } = await supabase
     .from('nc_hallazgos')
-    .select('id, paso_actual, estado')
+    .select('id, paso_actual, estado, tipo')
     .eq('estado', 'abierto');
   if (error) console.error('[sgiService] fetchNcHallazgosAbiertos:', error.message);
   return { data: data ?? [], error };
@@ -698,13 +698,19 @@ export async function fetchIncidentesSitios() {
   return { data: unique, error };
 }
 
-export async function fetchIncidentes({ tipo, estado, fechaDesde, fechaHasta, paso, gerencia, sitio, tipoIncidente, clasificacion } = {}) {
+/**
+ * @param {'incidente'|'evento'|null} clase - Eventos (tipo 'Evento', reporte inicial) vs. incidentes con circuito de 6 pasos.
+ */
+export async function fetchIncidentes({ tipo, clase, estado, fechaDesde, fechaHasta, paso, gerencia, sitio, tipoIncidente, clasificacion } = {}) {
   let query = supabase
     .from('inc_incidentes')
-    .select('id, tipo, numero, fecha, descripcion, paso_actual, estado, gerencia, sitio, tipo_incidente, clasificacion, emisor:profiles!emisor_id(full_name)')
+    .select('id, tipo, numero, fecha, descripcion, paso_actual, estado, gerencia, sitio, lugar, nombre_reporta, tipo_incidente, clasificacion, emisor:profiles!emisor_id(full_name)')
     .order('fecha', { ascending: false });
 
   if (tipo) query = query.eq('tipo', tipo);
+  // Los Eventos no recorren los pasos: filtrar por paso implica solo incidentes.
+  if (clase === 'evento') query = query.eq('tipo', 'Evento');
+  else if (clase === 'incidente' || paso) query = query.or('tipo.is.null,tipo.neq.Evento');
   if (estado && estado !== 'todos') query = query.eq('estado', estado);
   if (fechaDesde) query = query.gte('fecha', fechaDesde);
   if (fechaHasta) query = query.lte('fecha', fechaHasta);

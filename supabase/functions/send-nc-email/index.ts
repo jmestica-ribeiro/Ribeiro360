@@ -146,6 +146,15 @@ type EventoDifusion = {
 type Adjunto = { filename: string; content: string; content_id?: string };
 
 const EXT_IMAGEN = /\.(jpe?g|png|gif|webp)$/i;
+
+// Placeholder 16:10 para la vista previa del panel cuando todavía no hay fotos reales.
+const FOTO_PLACEHOLDER = 'data:image/svg+xml;base64,' + btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">'
+  + '<rect width="1200" height="750" fill="#e5e7eb"/>'
+  + '<g fill="none" stroke="#9ca3af" stroke-width="14" stroke-linejoin="round">'
+  + '<rect x="480" y="270" width="240" height="170" rx="22"/><circle cx="600" cy="355" r="48"/><path d="M545 270l20-32h70l20 32"/></g>'
+  + '<text x="600" y="510" text-anchor="middle" font-family="Arial,sans-serif" font-size="40" fill="#6b7280">Foto del evento</text></svg>',
+);
 const MAX_ADJUNTOS_BYTES = 20 * 1024 * 1024; // Resend admite ~40 MB por mail ya codificado en base64
 
 function aBase64(buf: Uint8Array): string {
@@ -828,8 +837,11 @@ serve(async (req: Request) => {
             };
         const { data: me } = await adminClient.from('profiles').select('full_name, email').eq('id', authUser.id).single();
         if (mode === 'preview') {
-          if (ultimo) sample.fotos = await fotosPreview(adminClient, ultimo.id);
-          return json({ ok: true, subject: eventoSubject(sample), html: buildEventoDifusionHtml(sample) });
+          // Fotos del último Evento; si no tiene, placeholders para ver cómo quedan en el mail.
+          const fotos = ultimo ? await fotosPreview(adminClient, ultimo.id) : [];
+          sample.fotos = fotos.length ? fotos : [FOTO_PLACEHOLDER, FOTO_PLACEHOLDER];
+          if (!fotos.length) sample.adjuntos = 2;
+          return json({ ok: true, subject: eventoSubject(sample), html: buildEventoDifusionHtml(sample), fotosEjemplo: !fotos.length });
         }
         const to = me?.email ?? authUser.email;
         if (!to) return json({ error: 'Tu usuario no tiene email' }, 400);

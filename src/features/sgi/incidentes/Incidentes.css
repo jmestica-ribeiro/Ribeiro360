@@ -685,3 +685,34 @@ body.dark-theme .inc-estado-badge.abierto {
     width: 100%;
   }
 }
+
+/* ── Eventos (reporte inicial) contrastados contra los incidentes ── */
+.inc-tipo-badge.inc-tipo-evento {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--info-bg);
+  color: var(--info);
+  border: 1px solid var(--info-border);
+}
+.inc-table tbody tr.inc-row-evento { background: color-mix(in srgb, var(--info) 4%, transparent); }
+.inc-table tbody tr.inc-row-evento:hover { background: color-mix(in srgb, var(--info) 9%, transparent); }
+.inc-table tbody tr.inc-row-evento td:first-child { box-shadow: inset 3px 0 0 var(--info); }
+.inc-evento-reporte {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--info);
+  white-space: nowrap;
+}
+.inc-estado-btn.inc-clase-evento { display: inline-flex; align-items: center; gap: 5px; }
+.inc-clase-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--info);
+  color: var(--bg-card);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
