@@ -82,7 +82,7 @@ export default function IncidenteEventoWIP() {
           descripcion:         form.descripcion.trim(),
           acciones_inmediatas: form.acciones_inmediatas.trim(),
           emisor_id:           profile?.id ?? null,
-          estado:              'registrado',
+          estado:              'abierto', // la DB solo admite 'abierto' | 'cerrado'
         }),
       });
       if (insErr) throw insErr;
