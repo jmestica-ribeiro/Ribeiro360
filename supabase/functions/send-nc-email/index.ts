@@ -139,7 +139,70 @@ type EventoDifusion = {
   id: string; numero: string; fecha?: string | null; hora?: string | null; lugar?: string | null;
   gerencia?: string | null; afectado?: string | null; reporta?: string | null;
   descripcion?: string | null; acciones?: string | null; adjuntos?: number; mensajeExtra?: string | null;
+  fotos?: string[];      // src de cada foto: 'cid:…' en el envío real, URL firmada en la vista previa
+  noIncluidos?: number;  // adjuntos que no entraron en el mail (por tamaño)
 };
+
+type Adjunto = { filename: string; content: string; content_id?: string };
+
+const EXT_IMAGEN = /\.(jpe?g|png|gif|webp)$/i;
+const MAX_ADJUNTOS_BYTES = 20 * 1024 * 1024; // Resend admite ~40 MB por mail ya codificado en base64
+
+function aBase64(buf: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Descarga los adjuntos del evento: fotos embebidas en el cuerpo (cid) + el resto como archivos adjuntos. */
+async function adjuntosEvento(admin: ReturnType<typeof getAdminClient>, incidenteId: string) {
+  const { data: lista } = await admin.storage.from('inc-adjuntos').list(incidenteId, { limit: 100, sortBy: { column: 'name', order: 'asc' } });
+  const archivos = (lista ?? []).filter(f => f.name && !f.name.startsWith('.'));
+  const attachments: Adjunto[] = [];
+  const fotos: string[] = [];
+  let bytes = 0, noIncluidos = 0, nFoto = 0, nArch = 0;
+  for (const f of archivos) {
+    const { data: blob, error } = await admin.storage.from('inc-adjuntos').download(`${incidenteId}/${f.name}`);
+    if (error || !blob || bytes + blob.size > MAX_ADJUNTOS_BYTES) { noIncluidos++; continue; }
+    bytes += blob.size;
+    const content = aBase64(new Uint8Array(await blob.arrayBuffer()));
+    const ext = (f.name.split('.').pop() || 'bin').toLowerCase();
+    if (EXT_IMAGEN.test(f.name)) {
+      const cid = `foto-${++nFoto}`;
+      attachments.push({ filename: `foto-${nFoto}.${ext}`, content, content_id: cid });
+      fotos.push(`cid:${cid}`);
+    } else {
+      attachments.push({ filename: `adjunto-${++nArch}.${ext}`, content });
+    }
+  }
+  return { attachments, fotos, total: archivos.length, noIncluidos };
+}
+
+/** URLs firmadas de las fotos: solo para la vista previa del panel, que no resuelve cid:. */
+async function fotosPreview(admin: ReturnType<typeof getAdminClient>, incidenteId: string): Promise<string[]> {
+  const { data: lista } = await admin.storage.from('inc-adjuntos').list(incidenteId, { limit: 100, sortBy: { column: 'name', order: 'asc' } });
+  const paths = (lista ?? []).filter(f => f.name && EXT_IMAGEN.test(f.name)).map(f => `${incidenteId}/${f.name}`);
+  if (!paths.length) return [];
+  const { data } = await admin.storage.from('inc-adjuntos').createSignedUrls(paths, 3600);
+  return (data ?? []).map(d => d.signedUrl).filter((u): u is string => !!u);
+}
+
+/** Un mail con la lista de destinatarios (como el aviso original de CMASS), en grupos de 50. */
+async function sendConAdjuntos(resendKey: string, destinatarios: string[], subject: string, html: string, attachments: Adjunto[]) {
+  let sent = 0, failed = 0;
+  for (let i = 0; i < destinatarios.length; i += 50) {
+    const to = destinatarios.slice(i, i + 50);
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'Ribeiro 360 <notificaciones@notificaciones.ribeiro.ar>', to, subject, html, attachments }),
+    });
+    if (res.ok) sent += to.length;
+    else { failed += to.length; console.error('[send-nc-email] inc_evento error', res.status, await res.text()); }
+    if (i + 50 < destinatarios.length) await new Promise(r => setTimeout(r, 600));
+  }
+  return { sent, failed };
+}
 
 const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 
@@ -152,35 +215,51 @@ function eventoSubject(d: EventoDifusion): string {
   return `Reporte Inicial de Incidentes · ${d.numero}${d.lugar ? ` · ${d.lugar}` : ''}`;
 }
 
-// Formato del aviso histórico de CMASS (Reporte Inicial de Incidentes).
+// "Reporte Inicial de Incidentes" de CMASS, con el mismo layout que el resto de los mails de Ribeiro 360.
 function buildEventoDifusionHtml(d: EventoDifusion): string {
-  const p = 'margin:0 0 16px;font-size:15px;color:#222;line-height:1.55;';
-  const campo = (label: string, valor?: string | null) => `
-          <p style="${p}"><strong style="color:#111;">${label}</strong><br /><span style="white-space:pre-line;">${valor?.trim() ? escapeHtml(valor.trim()) : '—'}</span></p>`;
+  const p = 'margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6;';
+  const texto = (v?: string | null) => (v?.trim() ? escapeHtml(v.trim()).replace(/\n/g, '<br />') : '');
+  const intro = `<p style="${p}">Mediante el presente comunicamos que se ha generado un nuevo Reporte Inicial de Incidentes.</p>`;
   const extra = d.mensajeExtra?.trim()
     ? `<p style="${p}white-space:pre-line;">${escapeHtml(d.mensajeExtra.trim())}</p>`
     : '';
-  const adjuntos = d.adjuntos
-    ? `<p style="${p}">Adjuntos: ${d.adjuntos} ${d.adjuntos === 1 ? 'archivo' : 'archivos'}, disponibles en Ribeiro 360.</p>`
+  const fotos = (d.fotos ?? []).length
+    ? `<p style="margin:0 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:#6b7280;">Fotos</p>` +
+      (d.fotos ?? []).map(src => `<img src="${escapeHtml(src)}" alt="Foto del evento" width="496" style="display:block;width:100%;max-width:496px;height:auto;border-radius:8px;border:1px solid #e5e7eb;margin:0 0 12px;" />`).join('')
     : '';
-  return `<!DOCTYPE html>
-<html lang="es">
-<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Reporte Inicial de Incidentes</title></head>
-<body style="margin:0;padding:0;background:#ffffff;font-family:Calibri,'Segoe UI',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:24px 16px;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;"><tr><td>
-          <p style="${p}">Buenas. Mediante el presente comunicamos que se ha generado un nuevo Reporte Inicial de Incidentes (<strong>${escapeHtml(d.numero)}</strong>):</p>
-          ${extra}${campo('Apellido y nombre de quien informa:', d.reporta)}${campo('Fecha de ocurrencia:', fechaCorta(d.fecha))}${campo('Hora apróximada de ocurrencia:', d.hora)}${campo('Tipo de Incidente:', 'Evento')}${campo('Zona/área de ocurrencia:', d.gerencia)}${campo('Lugar de ocurrencia:', d.lugar)}${campo('Descripción del Incidente:', d.descripcion)}${campo('Apellido y nombre de personal afectado (si corresponde):', d.afectado)}${campo('Acciones inmediatas realizadas:', d.acciones)}
-          ${adjuntos}
-          <p style="${p}"><a href="${APP_URL}/sgi/incidentes/${encodeURIComponent(d.id)}" style="color:#1a56db;">Ver el reporte en Ribeiro 360</a></p>
-          <p style="${p}">Queda usted notificado. Se trabaja en ampliar dicha información.</p>
-          <p style="${p}">Saludos cordiales</p>
-          <p style="margin:0;font-size:14px;color:#222;line-height:1.5;"><strong>Dpto. CMASS - RIBEIRO SRL</strong></p>
-          <p style="margin:8px 0 0;font-size:13px;color:#555;line-height:1.5;">Ruta Prov 34 – KM 5.606<br />8201 - 25 de Mayo - La Pampa – Argentina<br /><a href="https://www.ribeiro.ar" style="color:#555;">www.ribeiro.ar</a></p>
-    </td></tr></table>
-  </td></tr></table>
-</body>
-</html>`;
+  const otros = (d.adjuntos ?? 0) - (d.fotos ?? []).length - (d.noIncluidos ?? 0);
+  const notaAdjuntos = [
+    otros > 0 ? `Se ${otros === 1 ? 'adjunta 1 archivo' : `adjuntan ${otros} archivos`} al correo.` : '',
+    d.noIncluidos ? `${d.noIncluidos === 1 ? 'Un archivo no se incluyó' : `${d.noIncluidos} archivos no se incluyeron`} por su tamaño: ${d.noIncluidos === 1 ? 'está disponible' : 'están disponibles'} en Ribeiro 360.` : '',
+  ].filter(Boolean).join(' ');
+  const post = (fotos || notaAdjuntos)
+    ? `<div style="margin:-8px 0 28px;">${fotos}${notaAdjuntos ? `<p style="margin:4px 0 0;font-size:13px;color:#6b7280;">${notaAdjuntos}</p>` : ''}</div>`
+    : '';
+  const cuando = [fechaCorta(d.fecha), d.hora ? `${escapeHtml(d.hora)} hs` : ''].filter(Boolean).join(' · ') || '—';
+  return emailLayout({
+    primerNombre: 'equipo',
+    subtitulo: 'SGI · Reporte Inicial de Incidentes',
+    mensaje: `Nuevo evento registrado: ${escapeHtml(d.numero)}`,
+    extraHtml: intro + extra,
+    badgeLabel: 'Tipo de incidente',
+    badgeValue: `Evento · ${escapeHtml(d.numero)}`,
+    badgeLabel2: 'Fecha y hora de ocurrencia',
+    badgeValue2: cuando,
+    detalles: [
+      { label: 'Quién informa', value: texto(d.reporta) },
+      { label: 'Zona / área de ocurrencia', value: texto(d.gerencia) },
+      { label: 'Lugar de ocurrencia', value: texto(d.lugar) },
+      { label: 'Descripción del incidente', value: texto(d.descripcion) },
+      { label: 'Personal afectado', value: texto(d.afectado) },
+      { label: 'Acciones inmediatas realizadas', value: texto(d.acciones) },
+    ],
+    postHtml: post,
+    link: `${APP_URL}/sgi/incidentes/${encodeURIComponent(d.id)}`,
+    linkLabel: 'Ver el reporte →',
+    footer: 'Queda usted notificado. Se trabaja en ampliar dicha información.<br /><br />'
+      + '<strong style="color:#6b7280;">Dpto. CMASS · Ribeiro SRL</strong><br />'
+      + 'Ruta Prov 34 – KM 5.606 · 8201 - 25 de Mayo - La Pampa – Argentina · <a href="https://www.ribeiro.ar" style="color:#9ca3af;">www.ribeiro.ar</a>',
+  });
 }
 
 /** Destinatarios de la difusión: correos libres + usuarios elegidos (sin duplicados). */
@@ -748,10 +827,16 @@ serve(async (req: Request) => {
               acciones: 'Acciones inmediatas tomadas en el lugar.', mensajeExtra: body.mensajeExtra ?? null,
             };
         const { data: me } = await adminClient.from('profiles').select('full_name, email').eq('id', authUser.id).single();
-        if (mode === 'preview') return json({ ok: true, subject: eventoSubject(sample), html: buildEventoDifusionHtml(sample) });
+        if (mode === 'preview') {
+          if (ultimo) sample.fotos = await fotosPreview(adminClient, ultimo.id);
+          return json({ ok: true, subject: eventoSubject(sample), html: buildEventoDifusionHtml(sample) });
+        }
         const to = me?.email ?? authUser.email;
         if (!to) return json({ error: 'Tu usuario no tiene email' }, 400);
-        await sendEmail(resendKey, to, `[PRUEBA] ${eventoSubject(sample)}`, buildEventoDifusionHtml(sample));
+        const adj = ultimo ? await adjuntosEvento(adminClient, ultimo.id) : { attachments: [], fotos: [], total: 0, noIncluidos: 0 };
+        Object.assign(sample, { fotos: adj.fotos, adjuntos: adj.total, noIncluidos: adj.noIncluidos });
+        const resTest = await sendConAdjuntos(resendKey, [to], `[PRUEBA] ${eventoSubject(sample)}`, buildEventoDifusionHtml(sample), adj.attachments);
+        if (!resTest.sent) return json({ error: 'No se pudo enviar la prueba' }, 502);
         return json({ ok: true, sent: 1, to });
       }
 
@@ -785,17 +870,19 @@ serve(async (req: Request) => {
         .select('id');
       if (!claimed?.length) return json({ ok: true, sent: 0, skipped: 'ya_notificado' });
 
-      const { data: archivos } = await adminClient.storage.from('inc-adjuntos').list(inc.id, { limit: 100 });
+      const adj = await adjuntosEvento(adminClient, inc.id);
       const data: EventoDifusion = {
         id: inc.id, numero: inc.numero, fecha: inc.fecha, hora: inc.hora_evento, lugar: inc.lugar, gerencia: inc.gerencia,
         afectado: (inc.involucrados as { nombre?: string }[] | null)?.[0]?.nombre ?? null,
         reporta: inc.nombre_reporta, descripcion: inc.descripcion, acciones: inc.acciones_inmediatas,
-        adjuntos: (archivos ?? []).filter(f => f.name && !f.name.startsWith('.')).length,
+        adjuntos: adj.total, fotos: adj.fotos, noIncluidos: adj.noIncluidos,
         mensajeExtra: (op.mensaje_extra as string) || null,
       };
-      const subject = eventoSubject(data);
-      const result = await sendBatch(resendKey, destinatarios.map(d => ({ to: d.email, subject, html: buildEventoDifusionHtml(data) })));
+      const result = await sendConAdjuntos(resendKey, destinatarios.map(d => d.email), eventoSubject(data), buildEventoDifusionHtml(data), adj.attachments);
       if (result.failed) console.error('[send-nc-email] inc_evento fallos:', result.failed);
+      // Historial: resultado del envío (si la columna todavía no existe, solo se loguea)
+      const { error: hErr } = await adminClient.from('inc_incidentes').update({ difusion_resultado: { ...result, destinatarios: destinatarios.length, fotos: adj.fotos.length, adjuntos: adj.total, no_incluidos: adj.noIncluidos } }).eq('id', inc.id);
+      if (hErr) console.warn('[send-nc-email] inc_evento historial:', hErr.message);
       return json({ ok: true, ...result });
     }
 

@@ -24,10 +24,12 @@ export function emailLayout(params: {
   linkLabel: string;
   footer?: string;
   extraHtml?: string;
+  // HTML entre el recuadro de datos y el botón (ej. fotos). Ya debe venir escapado.
+  postHtml?: string;
   // Filas extra a lo ancho debajo del recuadro principal (ej. Carpeta). El valor ya debe venir escapado.
   detalles?: { label: string; value: string }[];
 }): string {
-  const { primerNombre, subtitulo, mensaje, badgeLabel, badgeValue, badgeLabel2, badgeValue2, link, linkLabel, footer, extraHtml, detalles } = params;
+  const { primerNombre, subtitulo, mensaje, badgeLabel, badgeValue, badgeLabel2, badgeValue2, link, linkLabel, footer, extraHtml, postHtml, detalles } = params;
   const colspan = badgeLabel2 ? 2 : 1;
   const detallesHtml = (detalles ?? []).filter(d => d.value).map(d => `
                 <tr>
@@ -83,6 +85,7 @@ export function emailLayout(params: {
                 </tr>
 ${detallesHtml}
               </table>
+              ${postHtml ?? ''}
               <a href="${link}" style="display:inline-block;background-color:#f5c518;color:#1a1a1a;text-decoration:none;font-weight:700;font-size:15px;padding:14px 28px;border-radius:8px;">
                 ${linkLabel}
               </a>

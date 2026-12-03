@@ -310,3 +310,21 @@ export async function getSignedUrls(paths, expiresIn = 3600) {
   if (error) console.error('[incidentesService] getSignedUrls:', error.message);
   return { data: data ?? [], error };
 }
+
+/**
+ * Historial de la difusión por email de Eventos (Admin › SGI).
+ * Si la migración del historial no está aplicada, devuelve los envíos sin el detalle del resultado.
+ */
+export async function fetchDifusionesEventos(limit = 30) {
+  const base = 'id, numero, lugar, fecha, created_at, difusion_notificada_at';
+  const query = (cols) => supabase
+    .from('inc_incidentes')
+    .select(cols)
+    .eq('tipo', 'Evento')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  let { data, error } = await query(`${base}, difusion_resultado`);
+  if (error && /difusion_resultado/.test(error.message)) ({ data, error } = await query(base));
+  if (error) console.error('[incidentesService] fetchDifusionesEventos:', error.message);
+  return { data: data ?? [], error };
+}

@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Mail, Save, Send, CheckCircle, Users, X, AtSign } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Mail, Save, Send, CheckCircle, Users, X, AtSign, History } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useToast, LoadingSpinner, Select } from '../../../components/common';
+import { useToast, LoadingSpinner, Select, EmptyState } from '../../../components/common';
 import { fetchDirectorioProfiles } from '../../../services/usuariosService';
+import { fetchDifusionesEventos } from '../../../services/incidentesService';
 import {
   fetchNotifConfig,
   saveNotifConfig,
@@ -27,6 +29,74 @@ const Switch = ({ on, onChange, label }) => (
     <span className="adm-switch-thumb" />
   </button>
 );
+
+const fechaHora = (iso) => (iso
+  ? new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : '—');
+
+function estadoEnvio(ev) {
+  const r = ev.difusion_resultado;
+  if (!ev.difusion_notificada_at) return { label: 'No enviado', tone: 'neutral' };
+  if (!r) return { label: 'Enviado', tone: 'success' };
+  if (r.failed && !r.sent) return { label: 'Falló', tone: 'danger' };
+  if (r.failed) return { label: 'Parcial', tone: 'warning' };
+  return { label: 'Enviado', tone: 'success' };
+}
+
+/** Historial de envíos: últimos Eventos cargados y el resultado de su difusión. */
+const HistorialDifusion = () => {
+  const [eventos, setEventos] = useState(null);
+  useEffect(() => {
+    fetchDifusionesEventos().then(({ data }) => setEventos(data));
+  }, []);
+
+  return (
+    <div className="ince-historial">
+      <h4 className="sgin-label">
+        <History size={14} strokeWidth={1.5} aria-hidden="true" /> Historial de envíos
+      </h4>
+      {eventos === null ? (
+        <LoadingSpinner />
+      ) : eventos.length === 0 ? (
+        <EmptyState message="Todavía no se cargaron Eventos. Cuando se registre uno, vas a ver acá si se difundió y a cuántos correos." />
+      ) : (
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th>Evento</th>
+                <th>Cargado</th>
+                <th>Enviado</th>
+                <th>Destinatarios</th>
+                <th>Fotos / adjuntos</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {eventos.map(ev => {
+                const r = ev.difusion_resultado;
+                const est = estadoEnvio(ev);
+                return (
+                  <tr key={ev.id}>
+                    <td>
+                      <Link to={`/sgi/incidentes/${ev.id}`} className="ince-link">{ev.numero}</Link>
+                      {ev.lugar && <span className="ince-sub">{ev.lugar}</span>}
+                    </td>
+                    <td>{fechaHora(ev.created_at)}</td>
+                    <td>{fechaHora(ev.difusion_notificada_at)}</td>
+                    <td>{r ? (r.failed ? `${r.sent} de ${r.destinatarios}` : r.destinatarios ?? r.sent) : '—'}</td>
+                    <td>{r ? `${r.fotos ?? 0} / ${r.adjuntos ?? 0}${r.no_incluidos ? ` (${r.no_incluidos} sin incluir)` : ''}` : '—'}</td>
+                    <td><span className={`adm-badge ${est.tone}`}>{est.label}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
 
 /**
  * Admin › SGI: difusión por email de los Eventos recién cargados
@@ -246,6 +316,8 @@ const IncEventoNotifConfig = () => {
           </div>
         </div>
       </div>
+
+      <HistorialDifusion />
     </section>
   );
 };
