@@ -93,6 +93,25 @@ export async function updateIncidente(id, payload) {
   return { error };
 }
 
+/**
+ * Borra un incidente/evento con todo lo asociado (acciones, hitos, 5P, timeline: FK en cascada).
+ * Solo administradores de SGI (RLS: is_sgi_admin()). Sin permiso, RLS no borra nada y no da error:
+ * por eso se verifica que la fila haya salido.
+ */
+export async function deleteIncidente(id) {
+  const { data, error } = await supabase
+    .from('inc_incidentes')
+    .delete()
+    .eq('id', id)
+    .select('id');
+  if (error) {
+    console.error('[incidentesService] deleteIncidente:', error.message);
+    return { data: null, error };
+  }
+  if (!data?.length) return { data: null, error: { message: 'No tenés permiso para eliminar este registro o ya no existe.' } };
+  return { data: data[0], error: null };
+}
+
 // ── Acciones ──────────────────────────────────────────────────────────────────
 
 export async function fetchAcciones(incidenteId) {

@@ -2408,3 +2408,20 @@ body.dark-theme .ncd-causa-raiz-box textarea {
     border-bottom: 1px solid var(--border-color);
   }
 }
+
+/* Eliminar registro (solo administradores de SGI) */
+.ncd-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--destructive-border);
+  background: var(--bg-card);
+  color: var(--destructive);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ncd-delete-btn:hover:not(:disabled) { background: var(--destructive-bg); }
+.ncd-delete-btn:disabled { opacity: 0.6; cursor: default; }

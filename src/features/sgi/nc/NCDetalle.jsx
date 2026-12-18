@@ -2,14 +2,14 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { formatFecha, hoyISO } from '../../../lib/fechas';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Upload, X, FileText, Clock, ChevronRight, Loader2, Search, User, HelpCircle, GitBranch, Settings, Package, Cloud, BarChart2, BookOpen, Users, Paperclip, Download } from 'lucide-react';
+import { ArrowLeft, Check, Upload, X, FileText, Clock, ChevronRight, Loader2, Search, User, HelpCircle, GitBranch, Settings, Package, Cloud, BarChart2, BookOpen, Users, Paperclip, Download, Trash2 } from 'lucide-react';
 import NCExportarPDF from './NCInformePDF';
 import NormaMultiSelector from './NormaMultiSelector';
 import DocInternoSelector from './DocInternoSelector';
 import './NormaPuntoSelector.css';
 import {
   fetchNcProfiles, fetchNcCentrosDeCostos, fetchNcDocumentosInternos,
-  countHallazgosByTipoAndYear, fetchHallazgo, insertHallazgoConNumeroUnico, updateHallazgo,
+  countHallazgosByTipoAndYear, fetchHallazgo, insertHallazgoConNumeroUnico, updateHallazgo, deleteHallazgo,
   fetchAdjuntosByHallazgo, insertAdjuntos,
   fetchAccionesNc, insertAccionNcConCodigoUnico, updateAccionNc, deleteAccionNc,
   fetchHitosNc, fetchHitosNcResumen, insertHitoNc, deleteHitoNc,
@@ -18,6 +18,7 @@ import {
 import { notificarAsignacion, notificarCambioEstadoHallazgo } from '../../../lib/notificaciones';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useConfirm } from '../../../contexts/ConfirmContext';
+import { useToast } from '../../../contexts/ToastContext';
 import { AccessDeniedModal, Select, SubmitButton, FieldError } from '../../../components/common';
 import { useRequiredFields } from '../../../hooks/useRequiredFields';
 import './NCDetalle.css';
@@ -611,6 +612,24 @@ export default function NCDetalle() {
   const { user, profile, isAdmin, isSgiWriter } = useAuth();
   const confirm = useConfirm();
   const isNew = !id;
+
+  // Borrado definitivo: solo administradores de SGI (RLS is_sgi_admin()); arrastra todo lo asociado.
+  const { toast: appToast } = useToast();
+  const [eliminando, setEliminando] = useState(false);
+  const handleEliminarRegistro = async () => {
+    const nombre = form.numero ? `el hallazgo #${form.numero}` : 'este hallazgo';
+    const ok = await confirm({
+      message: `¿Eliminar ${nombre} de forma definitiva? Se borran también sus acciones, hitos, adjuntos, causas y verificación. No se puede deshacer.`,
+      destructive: true,
+    });
+    if (!ok) return;
+    setEliminando(true);
+    const { error } = await deleteHallazgo(id);
+    setEliminando(false);
+    if (error) return appToast.error('No se pudo eliminar', { description: error.message });
+    appToast.success(`${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} eliminado`);
+    navigate('/sgi/nc', { replace: true });
+  };
 
   /* ── State ── */
   const [currentStep, setCurrentStep] = useState(1);
@@ -2137,6 +2156,11 @@ export default function NCDetalle() {
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/><polyline points="9 9 10 9"/></svg>
             Exportar PDF
+          </button>
+        )}
+        {!isNew && isSgiWriter && (
+          <button type="button" className="ncd-delete-btn" onClick={handleEliminarRegistro} disabled={eliminando} title="Eliminar definitivamente">
+            <Trash2 size={14} aria-hidden="true" /> {eliminando ? 'Eliminando…' : 'Eliminar'}
           </button>
         )}
       </div>

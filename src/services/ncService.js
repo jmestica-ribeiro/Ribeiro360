@@ -91,6 +91,25 @@ export async function updateHallazgo(id, payload) {
   return { error };
 }
 
+/**
+ * Borra un hallazgo con todo lo asociado (acciones, hitos, adjuntos, causas, equipo, verificación:
+ * FK en cascada). Solo administradores de SGI (RLS: is_sgi_admin()). Sin permiso, RLS no borra
+ * nada y no da error: por eso se verifica que la fila haya salido.
+ */
+export async function deleteHallazgo(id) {
+  const { data, error } = await supabase
+    .from('nc_hallazgos')
+    .delete()
+    .eq('id', id)
+    .select('id');
+  if (error) {
+    console.error('[ncService] deleteHallazgo:', error.message);
+    return { data: null, error };
+  }
+  if (!data?.length) return { data: null, error: { message: 'No tenés permiso para eliminar este registro o ya no existe.' } };
+  return { data: data[0], error: null };
+}
+
 // ── Adjuntos de Hallazgo ──────────────────────────────────────────────────────
 
 export async function fetchAdjuntosByHallazgo(hallazgoId, paso) {

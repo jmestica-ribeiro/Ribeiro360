@@ -2868,3 +2868,20 @@ body.dark-theme .ncd-form-group textarea { background: var(--bg-color); color: v
   .ncd-step5-accion-body { grid-template-columns: 1fr; }
   .ncd-step5-col-left { border-right: none; border-bottom: 1px solid var(--border-color); }
 }
+
+/* Eliminar registro (solo administradores de SGI) */
+.incd-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--destructive-border);
+  background: var(--bg-card);
+  color: var(--destructive);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.incd-delete-btn:hover:not(:disabled) { background: var(--destructive-bg); }
+.incd-delete-btn:disabled { opacity: 0.6; cursor: default; }

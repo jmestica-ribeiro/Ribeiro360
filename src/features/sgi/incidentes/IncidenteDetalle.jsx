@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { formatFecha, hoyISO } from '../../../lib/fechas';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, Clock, ChevronRight, Loader2, Search, User, Upload, X, Camera, HelpCircle, GitBranch, FileText, Paperclip } from 'lucide-react';
+import { ArrowLeft, Check, Clock, ChevronRight, Loader2, Search, User, Upload, X, Camera, HelpCircle, GitBranch, FileText, Paperclip, Trash2 } from 'lucide-react';
 import IncidenteInformePDF from './IncidenteInformePDF';
 import SistemicoPicker from './SistemicoPicker';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -14,7 +14,7 @@ import { useRequiredFields } from '../../../hooks/useRequiredFields';
 import { matchGerencia } from '../../../lib/gerencias';
 import {
   fetchIncidentesProfiles, fetchCentrosDeCostos,
-  countIncidentesByYear, fetchIncidente, insertIncidenteConNumeroUnico, updateIncidente,
+  countIncidentesByYear, fetchIncidente, insertIncidenteConNumeroUnico, updateIncidente, deleteIncidente,
   fetchAcciones, insertAccionConCodigoUnico, updateAccion, deleteAccion,
   fetchAccionesRectificativas, updateVerifAccion,
   fetchHitos, fetchHitosResumen, insertHito, deleteHito,
@@ -223,6 +223,24 @@ export default function IncidenteDetalle() {
   const [searchParams] = useSearchParams();
   const isNew = !id;
   const { user, profile, isAdmin, isSgiWriter } = useAuth();
+
+  // Borrado definitivo: solo administradores de SGI (RLS is_sgi_admin()); arrastra todo lo asociado.
+  const { toast: appToast } = useToast();
+  const [eliminando, setEliminando] = useState(false);
+  const handleEliminarRegistro = async () => {
+    const nombre = form.numero ? `el registro ${form.numero}` : 'este registro';
+    const ok = await confirm({
+      message: `¿Eliminar ${nombre} de forma definitiva? Se borran también sus acciones, hitos, 5P y línea de tiempo. No se puede deshacer.`,
+      destructive: true,
+    });
+    if (!ok) return;
+    setEliminando(true);
+    const { error } = await deleteIncidente(id);
+    setEliminando(false);
+    if (error) return appToast.error('No se pudo eliminar', { description: error.message });
+    appToast.success(`${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} eliminado`);
+    navigate('/sgi/incidentes', { replace: true });
+  };
 
   const [loading, setLoading]       = useState(!isNew);
   const [saving, setSaving]         = useState(false);
@@ -1143,6 +1161,11 @@ export default function IncidenteDetalle() {
         {!isNew && pasoActual >= 2 && (
           <button className="incd-pdf-btn" onClick={() => setShowPDF(true)}>
             <FileText size={14} /> Exportar PDF
+          </button>
+        )}
+        {!isNew && isSgiWriter && (
+          <button type="button" className="incd-delete-btn" onClick={handleEliminarRegistro} disabled={eliminando} title="Eliminar definitivamente">
+            <Trash2 size={14} aria-hidden="true" /> {eliminando ? 'Eliminando…' : 'Eliminar'}
           </button>
         )}
       </div>
