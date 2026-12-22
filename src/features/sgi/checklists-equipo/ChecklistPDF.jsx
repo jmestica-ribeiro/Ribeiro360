@@ -1,10 +1,18 @@
-import React, { useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X, Download } from 'lucide-react';
 import { agruparPorSeccion } from './agruparPorSeccion';
-import Logo from '../../../assets/Logo.png';
+import { paginarBloques } from './paginarBloques';
+import { TIPOS_EQUIPO } from './tiposEquipo';
+import LogoRibeiro from '../../../assets/logo-ribeiro-horizontal.png';
 import './ChecklistPDF.css';
 
-const ESTADO_LABELS = { bien: 'BIEN', regular: 'REGULAR', mal: 'MAL', na: 'N/A' };
+const ESTADO_LABELS = { bien: 'BIEN', regular: 'REGULAR', mal: 'MAL', na: 'NA' };
+
+// Alto útil entre el encabezado y el pie (px). Tiene que coincidir con .doc-cuerpo.
+const ALTO_CUERPO = 876;
+const SEPARACION_BLOQUES = 18;
+// Margen por el redondeo de bordes según el zoom de pantalla.
+const TOLERANCIA = 12;
 
 function formatDate(d) {
   if (!d) return '—';
@@ -12,176 +20,212 @@ function formatDate(d) {
   return `${dd}/${m}/${y}`;
 }
 
+// Formato de los registros SGI (REG-EQI). Es papel: siempre negro sobre blanco.
 const PRINT_STYLES = `
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: Arial, sans-serif; font-size: 11px; color: #1a1a1a; background: #fff; }
+@page { size: A4 portrait; margin: 0; }
+.doc, .doc * { box-sizing: border-box; margin: 0; padding: 0; }
+.doc { font-family: Verdana, 'DejaVu Sans', Geneva, sans-serif; font-size: 12px; line-height: 15px; color: #000; }
 
-/* ── Página ── */
-.doc { width: 210mm; min-height: 297mm; padding: 0; position: relative; }
+.doc-pagina { position: relative; width: 210mm; height: 297mm; background: #fff; overflow: hidden; }
+.doc-encabezado { position: absolute; top: 48px; left: 87px; width: 620px; }
+.doc-cuerpo { position: absolute; top: 156px; left: 87px; width: 620px; height: ${ALTO_CUERPO}px; }
+.doc-pie { position: absolute; top: 1042px; left: 87px; width: 620px; padding: 0 8px; font-size: 11px; }
+.doc-pie-conf { text-align: right; font-style: italic; margin-top: 6px; }
 
-/* ── Header ── */
-.doc-header {
-  background: #111;
-  color: #fff;
-  padding: 18px 28px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
+.doc table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.doc td, .doc th {
+  border: 1px solid #000; padding: 1px 7px; color: #000; background: #fff;
+  font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere;
 }
-.doc-header-left { display: flex; align-items: flex-start; gap: 16px; }
-.doc-logo {
-  width: 52px; height: 52px; border-radius: 50%;
-  overflow: hidden; flex-shrink: 0;
-}
-.doc-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.doc-header-text { }
-.doc-header-title { font-size: 17px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #fff; }
-.doc-header-sub { font-size: 10px; color: rgba(255,255,255,0.55); margin-top: 3px; }
-.doc-header-right { text-align: right; flex-shrink: 0; }
-.doc-header-num { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.5); }
-.doc-header-fecha { font-size: 14px; font-weight: 800; color: #f5c518; margin-top: 4px; }
-.doc-header-fecha-label { font-size: 9px; color: rgba(255,255,255,0.4); margin-top: 2px; }
+.doc .doc-encabezado td { font-size: 13px; line-height: 17px; font-weight: 700; text-align: center; vertical-align: middle; }
+.doc .doc-encabezado .doc-logo { padding: 2px; }
+.doc-logo img { display: block; width: 212px; height: auto; margin: 0 auto; }
+.doc .doc-encabezado .doc-titulo { text-transform: uppercase; }
 
-/* ── Cuerpo ── */
-.doc-body { padding: 24px 28px 60px; }
-
-/* ── Sección ── */
-.doc-section { margin-bottom: 24px; }
-.doc-section-title {
-  font-size: 10px; font-weight: 800; letter-spacing: 0.1em;
-  text-transform: uppercase; color: #c9a800;
-  padding-bottom: 6px;
-  border-bottom: 1.5px solid #e8b800;
-  margin-bottom: 12px;
-}
-
-/* ── Datos del equipo ── */
-.doc-datos-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 0;
-  border: 1px solid #e0e0e0; border-radius: 6px; overflow: hidden;
-}
-.doc-dato {
-  padding: 10px 14px;
-  border-right: 1px solid #e0e0e0;
-  border-bottom: 1px solid #e0e0e0;
-}
-.doc-dato:nth-child(3n) { border-right: none; }
-.doc-dato:nth-last-child(-n+3) { border-bottom: none; }
-.doc-dato-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.08em; color: #999; margin-bottom: 3px; }
-.doc-dato-val { font-size: 12px; font-weight: 700; color: #111; }
-
-/* ── Tabla de verificaciones ── */
-.doc-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-.doc-table thead tr { background: #111; color: #fff; }
-.doc-table thead th { padding: 8px 10px; text-align: left; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; }
-.doc-table thead th:first-child { width: 32px; text-align: center; }
-.doc-table thead th.col-estado { width: 70px; text-align: center; }
-.doc-table thead th.col-obs { width: 35%; }
-.doc-table tbody tr:nth-child(even) { background: #f8f8f8; }
-.doc-table tbody tr { border-bottom: 1px solid #ececec; }
-.doc-table td { padding: 7px 10px; vertical-align: top; color: #222; }
-.doc-table td:first-child { text-align: center; font-weight: 700; color: #999; font-size: 9px; }
-.doc-table td.col-obs { font-size: 10px; color: #666; font-style: italic; }
-.doc-table tbody tr.doc-table-seccion { background: #f5f0d6; }
-.doc-table tr.doc-table-seccion td {
-  text-align: left; color: #111; font-size: 9px; font-weight: 800;
-  letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 10px;
-}
-
-/* ── Badge estado ── */
-.badge {
-  display: inline-block; padding: 2px 8px; border-radius: 20px;
-  font-size: 9px; font-weight: 800; letter-spacing: 0.05em;
-  text-align: center;
-}
-.badge-bien    { background: #dcfce7; color: #16a34a; }
-.badge-regular { background: #fef3c7; color: #b45309; }
-.badge-mal     { background: #fee2e2; color: #dc2626; }
-.badge-na      { background: #f1f5f9; color: #94a3b8; }
-
-/* ── Resumen ── */
-.doc-resumen-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.doc-resumen-card { border-radius: 6px; padding: 12px 14px; }
-.doc-resumen-card.bien    { background: #dcfce7; }
-.doc-resumen-card.regular { background: #fef3c7; }
-.doc-resumen-card.mal     { background: #fee2e2; }
-.doc-resumen-card.na      { background: #f1f5f9; }
-.doc-resumen-card.total   { background: #111; }
-.doc-resumen-label { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
-.doc-resumen-card.bien .doc-resumen-label    { color: #16a34a; }
-.doc-resumen-card.regular .doc-resumen-label { color: #b45309; }
-.doc-resumen-card.mal .doc-resumen-label     { color: #dc2626; }
-.doc-resumen-card.na .doc-resumen-label      { color: #94a3b8; }
-.doc-resumen-card.total .doc-resumen-label   { color: rgba(255,255,255,0.5); }
-.doc-resumen-num { font-size: 26px; font-weight: 900; margin-top: 4px; }
-.doc-resumen-card.bien .doc-resumen-num    { color: #16a34a; }
-.doc-resumen-card.regular .doc-resumen-num { color: #b45309; }
-.doc-resumen-card.mal .doc-resumen-num     { color: #dc2626; }
-.doc-resumen-card.na .doc-resumen-num      { color: #94a3b8; }
-.doc-resumen-card.total .doc-resumen-num   { color: #f5c518; }
-
-/* ── Firmas ── */
-.doc-firmas { display: flex; gap: 48px; margin-top: 32px; }
-.doc-firma { flex: 1; border-top: 1.5px solid #ccc; padding-top: 6px; }
-.doc-firma-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: #999; }
-.doc-firma-aclaracion { font-size: 9px; color: #bbb; margin-top: 28px; }
-
-/* ── Footer ── */
-.doc-footer {
-  background: #f8f8f8; border-top: 1px solid #e0e0e0;
-  padding: 8px 28px; display: flex; justify-content: space-between; align-items: center;
-  font-size: 9px; color: #aaa; margin-top: 24px;
-}
-.doc-footer strong { color: #777; }
+.doc-bloque + .doc-bloque { margin-top: ${SEPARACION_BLOQUES}px; }
+.doc-bloque-titulo { font-weight: 700; padding: 0 5px 3px; }
+.doc .doc-c { text-align: center; }
+.doc .doc-alerta { font-weight: 700; }
+.doc .doc-firmas td, .doc .doc-firmas th { height: 37px; }
+.doc .doc-lista td { border: none; padding: 0 5px 0 29px; text-indent: -24px; }
+.doc-num { display: inline-block; width: 24px; text-indent: 0; }
 
 @media print {
-  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .doc-footer { position: fixed; bottom: 0; left: 0; right: 0; margin-top: 0; }
+  body { margin: 0; }
+  .doc-pagina { break-after: page; }
+  .doc-pagina:last-child { break-after: auto; }
 }
 `;
 
+const RECORDATORIOS = [
+  'Realizar la inspección del equipo antes de iniciar la operación.',
+  'Registrar cualquier anomalía no contemplada en el presente Check List, deberá describirla en las observaciones.',
+  'Queda prohibido pintar los vidrios de la máquina.',
+  'Utilizar arrestallamas únicamente en áreas clasificadas o instalaciones en servicio.',
+  'Verificar los pernos y seguros de enganche después del cambio de accesorios.',
+];
+
+// Cada bloque es una tabla: { id, titulo, cols, encabezado?, filas, clase?, indivisible? }.
+// Una celda es un texto o { texto, clase, colSpan }.
+function armarBloques(detalle, tipoLabel) {
+  const respuestas = [...(detalle.respuestas ?? [])].sort(
+    (a, b) => (a.item?.orden ?? 0) - (b.item?.orden ?? 0)
+  );
+  const lugarYFecha = [detalle.lugar, formatDate(detalle.fecha)].filter(Boolean).join(' - ');
+  const operador = detalle.operador?.full_name;
+
+  const bloques = [{
+    id: 'info',
+    titulo: '1-Información General:',
+    cols: ['24%', '76%'],
+    filas: [
+      ['Operador:', operador || '—'],
+      ['Lugar y Fecha:', lugarYFecha],
+      ['Equipo:', tipoLabel],
+      ['Interno N°:', detalle.interno_nro || '—'],
+      // El formulario actual no los pide; solo los traen algunos registros.
+      ...(detalle.marca ? [['Marca:', detalle.marca]] : []),
+      ...(detalle.modelo ? [['Modelo:', detalle.modelo]] : []),
+      ...(detalle.dominio ? [['Dominio:', detalle.dominio]] : []),
+      ['Km / Hrs:', detalle.km_hrs || '—'],
+    ],
+  }];
+
+  agruparPorSeccion(respuestas, r => r.item?.seccion).forEach(({ seccion, elementos }, i) => {
+    bloques.push({
+      id: `seccion-${i}`,
+      titulo: `${i + 2}-${seccion ?? 'Verificaciones'}:`,
+      cols: ['45%', '13%', '42%'],
+      encabezado: ['Ítem', 'Estado', 'Observaciones'],
+      filas: elementos.map(({ elemento: r }) => [
+        r.item?.nombre ?? '—',
+        {
+          texto: ESTADO_LABELS[r.estado] ?? r.estado,
+          clase: r.estado === 'mal' || r.estado === 'regular' ? 'doc-alerta' : undefined,
+        },
+        r.observacion || '',
+      ]),
+    });
+  });
+
+  // Son los recordatorios del registro de la perforadora; no aplican a los demás equipos.
+  if (detalle.tipo_equipo === 'perforadora_rotativa') {
+    bloques.push({
+      id: 'recordatorios',
+      titulo: 'Recordatorios:',
+      clase: 'doc-lista',
+      indivisible: true,
+      cols: ['100%'],
+      filas: RECORDATORIOS.map((texto, i) => [
+        { texto: <><span className="doc-num">{i + 1}-</span>{texto}</> },
+      ]),
+    });
+  }
+
+  bloques.push({
+    id: 'responsables',
+    titulo: 'Responsables Intervinientes:',
+    clase: 'doc-firmas',
+    indivisible: true,
+    cols: ['18%', '49%', '33%'],
+    encabezado: ['Función', { texto: 'Nombre y Apellido', clase: 'doc-c' }, { texto: 'Firma', clase: 'doc-c' }],
+    filas: [
+      ['Operador', operador || '', ''],
+      ['Supervisor', '', ''],
+      ['Rt Ribeiro', '', ''],
+      [{ texto: `Lugar y Fecha: ${lugarYFecha}`, colSpan: 3 }],
+    ],
+  });
+
+  return bloques;
+}
+
+function Fila({ celdas, como: Celda = 'td' }) {
+  return (
+    <tr>
+      {celdas.map((c, i) => {
+        const celda = typeof c === 'string' ? { texto: c } : c;
+        return <Celda key={i} className={celda.clase} colSpan={celda.colSpan}>{celda.texto}</Celda>;
+      })}
+    </tr>
+  );
+}
+
+function Bloque({ bloque, desde = 0, hasta = bloque.filas.length, continua = false }) {
+  return (
+    <div className="doc-bloque">
+      {!continua && <div className="doc-bloque-titulo">{bloque.titulo}</div>}
+      <table className={bloque.clase}>
+        <colgroup>{bloque.cols.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+        {bloque.encabezado && <thead><Fila celdas={bloque.encabezado} como="th" /></thead>}
+        <tbody>
+          {bloque.filas.slice(desde, hasta).map((celdas, i) => <Fila key={desde + i} celdas={celdas} />)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Encabezado({ registro, tipoLabel, pagina, total }) {
+  return (
+    <div className="doc-encabezado">
+      <table>
+        <colgroup>
+          <col style={{ width: '24.4%' }} /><col style={{ width: '20.6%' }} />
+          <col style={{ width: '27%' }} /><col style={{ width: '28%' }} />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td colSpan={2} rowSpan={2} className="doc-logo"><img src={LogoRibeiro} alt="Ribeiro" /></td>
+            <td colSpan={2}>CHECK LIST</td>
+          </tr>
+          <tr><td>EQUIPOS</td><td>Toda la compañía</td></tr>
+          <tr>
+            <td>{registro?.codigo ?? 'REG-EQI'}</td>
+            <td>Revisión {registro ? `N°${registro.revision}` : '—'}</td>
+            <td>{registro?.fecha ?? '—'}</td>
+            <td>Página {pagina} de {total}</td>
+          </tr>
+          <tr><td>Titulo</td><td colSpan={3} className="doc-titulo">{tipoLabel}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 const ChecklistPDF = ({ detalle, tipoLabel, onClose }) => {
   const printRef = useRef(null);
+  const medicionRef = useRef(null);
+  const [paginas, setPaginas] = useState([]);
 
-  const respOrdenadas = [...(detalle.respuestas ?? [])].sort(
-    (a, b) => (a.item?.orden ?? 0) - (b.item?.orden ?? 0)
-  );
+  const registro = TIPOS_EQUIPO.find(t => t.key === detalle.tipo_equipo)?.registro;
+  const bloques = useMemo(() => armarBloques(detalle, tipoLabel), [detalle, tipoLabel]);
 
-  const resumen = respOrdenadas.reduce((acc, r) => {
-    acc[r.estado] = (acc[r.estado] ?? 0) + 1;
-    return acc;
-  }, {});
+  // El encabezado lleva "Página X de Y": se miden los bloques y se reparten en hojas.
+  useLayoutEffect(() => {
+    const medidas = [...medicionRef.current.querySelectorAll('.doc-bloque')].map(el => ({
+      titulo: el.querySelector('.doc-bloque-titulo').offsetHeight,
+      encabezado: el.querySelector('thead')?.offsetHeight ?? 0,
+      filas: [...el.querySelectorAll('tbody tr')].map(tr => tr.offsetHeight),
+    }));
+    setPaginas(paginarBloques(bloques, medidas, ALTO_CUERPO - TOLERANCIA, SEPARACION_BLOQUES));
+  }, [bloques]);
 
-  const handlePrint = () => {
-    // Convertir img src a base64 para que funcione en la ventana de impresión
-    const clone = printRef.current.cloneNode(true);
-    const imgs = clone.querySelectorAll('img');
-    const toBase64 = (img) => new Promise(res => {
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth; c.height = img.naturalHeight;
-      c.getContext('2d').drawImage(img, 0, 0);
-      img.src = c.toDataURL(); res();
-    });
-    const realImgs = printRef.current.querySelectorAll('img');
-    Promise.all([...realImgs].map((img, i) => toBase64(imgs[i] ?? img)
-      .then(() => { if (imgs[i]) imgs[i].src = img.src; })
-    )).catch(() => {});
-
-    const content = clone.innerHTML;
+  const handlePrint = async () => {
     const win = window.open('', '_blank');
-    win.document.write(`<!DOCTYPE html><html><head>
-      <meta charset="utf-8"/>
-      <title>Checklist — ${tipoLabel} · ${detalle.interno_nro}</title>
-      <style>${PRINT_STYLES}</style>
-    </head><body>${content}</body></html>`);
-    win.document.close();
-    win.focus();
-    setTimeout(() => { win.print(); win.close(); }, 400);
-  };
+    if (!win) return;
+    const clone = printRef.current.cloneNode(true);
+    // URL absoluta, para que el logo cargue en la ventana de impresión
+    clone.querySelectorAll('img').forEach(img => { img.setAttribute('src', img.src); });
 
-  const total = respOrdenadas.length;
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/>
+      <style>${PRINT_STYLES}</style></head><body>${clone.outerHTML}</body></html>`);
+    win.document.close();
+    win.document.title = `Checklist — ${tipoLabel} · ${detalle.interno_nro ?? ''}`;
+    await Promise.all([...win.document.images].map(img => img.decode().catch(() => {})));
+    win.focus();
+    setTimeout(() => { win.print(); win.close(); }, 200);
+  };
 
   return (
     <div className="cheqpdf-overlay" onClick={onClose}>
@@ -197,126 +241,27 @@ const ChecklistPDF = ({ detalle, tipoLabel, onClose }) => {
         </div>
 
         <div className="cheqpdf-preview">
-          <div ref={printRef} className="cheqpdf-document">
-            <style>{PRINT_STYLES}</style>
-            <div className="doc">
+          <style>{PRINT_STYLES}</style>
 
-              {/* ── Header ── */}
-              <div className="doc-header">
-                <div className="doc-header-left">
-                  <div className="doc-logo"><img src={Logo} alt="Ribeiro" /></div>
-                  <div className="doc-header-text">
-                    <div className="doc-header-title">Control Pre-Operacional · {tipoLabel}</div>
-                    <div className="doc-header-sub">Seguridad Operacional · Ribeiro S.R.L.</div>
-                  </div>
+          <div className="cheqpdf-medicion" aria-hidden="true">
+            <div ref={medicionRef} className="doc">
+              {bloques.map(b => <Bloque key={b.id} bloque={b} />)}
+            </div>
+          </div>
+
+          <div ref={printRef} className="doc cheqpdf-document">
+            {paginas.map((partes, i) => (
+              <div className="doc-pagina" key={i}>
+                <Encabezado registro={registro} tipoLabel={tipoLabel} pagina={i + 1} total={paginas.length} />
+                <div className="doc-cuerpo">
+                  {partes.map(p => <Bloque key={p.bloque.id} {...p} />)}
                 </div>
-                <div className="doc-header-right">
-                  <div className="doc-header-num">Equipo N° {detalle.interno_nro ?? '—'}</div>
-                  <div className="doc-header-fecha">{formatDate(detalle.fecha)}</div>
-                  <div className="doc-header-fecha-label">Fecha del control</div>
+                <div className="doc-pie">
+                  <div>ESTADO: BIEN | REGULAR | MAL | NA = NO APLICA</div>
+                  <div className="doc-pie-conf">Confidencialidad del documento</div>
                 </div>
               </div>
-
-              {/* ── Cuerpo ── */}
-              <div className="doc-body">
-
-                {/* Datos del equipo */}
-                <div className="doc-section">
-                  <div className="doc-section-title">Datos del equipo</div>
-                  <div className="doc-datos-grid">
-                    {[
-                      ['Interno N°',  detalle.interno_nro],
-                      ['Lugar',       detalle.lugar],
-                      ['Km / Hrs',    detalle.km_hrs],
-                      ['Operador',    detalle.operador?.full_name],
-                      ['Tipo equipo', tipoLabel],
-                      ['Fecha',       formatDate(detalle.fecha)],
-                    ].map(([label, val]) => (
-                      <div className="doc-dato" key={label}>
-                        <div className="doc-dato-label">{label}</div>
-                        <div className="doc-dato-val">{val || '—'}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Resumen */}
-                <div className="doc-section">
-                  <div className="doc-section-title">Resumen de verificaciones</div>
-                  <div className="doc-resumen-grid">
-                    {[
-                      { key: 'bien',    label: 'Bien' },
-                      { key: 'regular', label: 'Regular' },
-                      { key: 'mal',     label: 'Mal' },
-                      { key: 'na',      label: 'N/A' },
-                    ].map(({ key, label }) => (
-                      <div key={key} className={`doc-resumen-card ${key}`}>
-                        <div className="doc-resumen-label">{label}</div>
-                        <div className="doc-resumen-num">{resumen[key] ?? 0}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Tabla de ítems */}
-                <div className="doc-section">
-                  <div className="doc-section-title">Verificaciones ({total} ítems)</div>
-                  <table className="doc-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Ítem de verificación</th>
-                        <th className="col-estado">Estado</th>
-                        <th className="col-obs">Observaciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {agruparPorSeccion(respOrdenadas, r => r.item?.seccion).map(({ seccion, elementos }) => (
-                        <React.Fragment key={seccion ?? '__sin_seccion'}>
-                          {seccion && (
-                            <tr className="doc-table-seccion">
-                              <td colSpan={4}>{seccion}</td>
-                            </tr>
-                          )}
-                          {elementos.map(({ elemento: r, num }) => (
-                            <tr key={r.id}>
-                              <td>{num}</td>
-                              <td>{r.item?.nombre ?? '—'}</td>
-                              <td style={{ textAlign: 'center' }}>
-                                <span className={`badge badge-${r.estado}`}>
-                                  {ESTADO_LABELS[r.estado] ?? r.estado}
-                                </span>
-                              </td>
-                              <td className="col-obs">{r.observacion || ''}</td>
-                            </tr>
-                          ))}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Firmas */}
-                <div className="doc-firmas">
-                  <div className="doc-firma">
-                    <div className="doc-firma-label">Firma del operador</div>
-                    <div className="doc-firma-aclaracion">Aclaración</div>
-                  </div>
-                  <div className="doc-firma">
-                    <div className="doc-firma-label">Firma del supervisor</div>
-                    <div className="doc-firma-aclaracion">Aclaración</div>
-                  </div>
-                </div>
-
-              </div>{/* /doc-body */}
-
-              {/* Footer */}
-              <div className="doc-footer">
-                <span><strong>{detalle.interno_nro}</strong> · {tipoLabel} · {formatDate(detalle.fecha)}</span>
-                <span>Ribeiro Obras &amp; Vialidad · Control Pre-Operacional</span>
-              </div>
-
-            </div>{/* /doc */}
+            ))}
           </div>
         </div>
       </div>
